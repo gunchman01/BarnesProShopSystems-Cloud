@@ -28,7 +28,7 @@ denied() {
  local code=$1 result
  shift
  if result=$("$@" 2>&1); then echo "Expected denial"; exit 1; fi
- grep -q "ERROR $code " <<<"$result" || { echo "$result"; exit 1; }
+ grep -Eq "ERROR $code " <<<"$result" || { echo "$result"; exit 1; }
 }
 x -e "INSERT INTO customers(id,full_name) VALUES ('c','Synthetic bowler'); INSERT INTO balls(id,customer_id,model_name) VALUES ('a','c','Demo ball');"
 y -e "INSERT INTO customers(id,full_name) VALUES ('c','Other bowler')"
@@ -42,5 +42,5 @@ denied 1142 x -e 'SELECT * FROM test_bps_other.customers'
 denied 1142 y -e 'SELECT * FROM test_bps_xframes.customers'
 denied 1142 x -e 'SELECT * FROM test_bps_registry.devices'
 denied 1452 root test_bps_registry -e "INSERT INTO devices(id,business_id,location_id,label,token_hash) VALUES ('bad','x','z','Bad assignment',RANDOM_BYTES(32))"
-denied 1452 x -e "INSERT INTO balls(id,customer_id,model_name) VALUES ('bad','missing','Orphan')"
+denied '(1216|1452)' x -e "INSERT INTO balls(id,customer_id,model_name) VALUES ('bad','missing','Orphan')"
 echo 'Shared records, database permissions and relationship checks passed.'
