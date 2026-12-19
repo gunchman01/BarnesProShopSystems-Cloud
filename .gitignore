@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+**/credentials.php
+**/beta-config.php
+**/config.local.php
+*.sqlite*
+*.xft
+*.pem
+*.key
+*.log
+*.sql.gz
+/backups/
+/exports/
+/private/
+/vendor/
