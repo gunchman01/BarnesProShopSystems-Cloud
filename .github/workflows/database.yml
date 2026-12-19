@@ -1,0 +1,16 @@
+name: Staging database isolation
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Start disposable MySQL server
+        run: sudo systemctl start mysql
+      - name: Check schemas, shared records and tenant isolation
+        run: bash tests/isolation.sh
