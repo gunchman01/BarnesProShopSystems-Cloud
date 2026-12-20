@@ -44,3 +44,17 @@ denied 1142 x -e 'SELECT * FROM test_bps_registry.devices'
 denied 1452 root test_bps_registry -e "INSERT INTO devices(id,business_id,location_id,label,token_hash) VALUES ('bad','x','z','Bad assignment',RANDOM_BYTES(32))"
 denied '(1216|1452)' x -e "INSERT INTO balls(id,customer_id,model_name) VALUES ('bad','missing','Orphan')"
 echo 'Shared records, database permissions and relationship checks passed.'
+
+# Hosting installation smoke test on this disposable service only
+for suffix in staging management xframes; do
+ name=barnesps_$suffix
+ pw=$(openssl rand -hex 24)
+ root -e "CREATE DATABASE $name; CREATE USER '$name'@'localhost' IDENTIFIED BY '$pw'; GRANT SELECT ON $name.* TO '$name'@'localhost'"
+ root "$name" < install/sql/0*-"$name".sql
+ export "$name=$pw"
+done
+php -m | grep -iq pdo_mysql
+printf '%s\n' '<?php return getenv();' > /tmp/bps-private.php
+sed 's|/REPLACE/WITH/PRIVATE/PATH|/tmp|' install/bps-check.php >/tmp/bps-ci.php
+php /tmp/bps-ci.php | tee /tmp/bps-results
+[[ $(grep -c PASS /tmp/bps-results) == 3 ]]
