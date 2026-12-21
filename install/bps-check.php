@@ -5,8 +5,19 @@ header('Cache-Control: no-store');
 header("Content-Security-Policy: default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 header('Referrer-Policy: no-referrer');
 $cli=PHP_SAPI==='cli';
-if(!$cli && (empty($_SERVER['HTTPS']) || $_SERVER['HTTPS']==='off')){http_response_code(403);exit;}
-$file='/REPLACE/WITH/PRIVATE/PATH/bps-private.php';
+// BEGIN BPS HTTPS
+function bpsHttps(array $server, array $trusted): bool {
+    if (in_array($server['HTTPS'] ?? '', ['on','1'], true)) return true;
+    $peer = $server['REMOTE_ADDR'] ?? '';
+    return ($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'
+        && filter_var($peer, FILTER_VALIDATE_IP) !== false
+        && in_array($peer, $trusted, true);
+}
+// END BPS HTTPS
+$proxyFile = dirname(__DIR__).'/barnes-private/trusted-proxies.php';
+$trusted = is_readable($proxyFile) ? require $proxyFile : [];
+if(!$cli && !bpsHttps($_SERVER,$trusted)){http_response_code(403);exit('HTTPS required. Check trusted proxy settings with your host.');}
+$file=dirname(__DIR__).'/barnes-private/bps-private.php';
 $config=is_readable($file)?require $file:[];
 if(!$cli){
     $key=$config['check_key']??'';

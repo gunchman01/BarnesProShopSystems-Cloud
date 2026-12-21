@@ -18,7 +18,18 @@ set_exception_handler(static function(Throwable $e): void {
     error_log('BPS staging API unavailable at line '.$e->getLine());
     reply(503,['error'=>'unavailable']);
 });
-if(!in_array($_SERVER['HTTPS']??'', ['on','1'],true))reply(403,['error'=>'https_required']);
+// BEGIN BPS HTTPS
+function bpsHttps(array $server, array $trusted): bool {
+    if (in_array($server['HTTPS'] ?? '', ['on','1'], true)) return true;
+    $peer = $server['REMOTE_ADDR'] ?? '';
+    return ($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'
+        && filter_var($peer, FILTER_VALIDATE_IP) !== false
+        && in_array($peer, $trusted, true);
+}
+// END BPS HTTPS
+$proxyFile = dirname(__DIR__).'/barnes-private/trusted-proxies.php';
+$trusted = is_readable($proxyFile) ? require $proxyFile : [];
+if(!bpsHttps($_SERVER,$trusted))reply(403,['error'=>'https_required']);
 $write=$_SERVER['REQUEST_METHOD']==='POST' && ($_GET['resource']??'')==='save';
 if(!$write && $_SERVER['REQUEST_METHOD']!=='GET'){
     header('Allow: GET');

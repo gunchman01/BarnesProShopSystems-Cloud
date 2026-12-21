@@ -4,7 +4,18 @@ ini_set('display_errors','0');
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-if(empty($_SERVER['HTTPS'])||$_SERVER['HTTPS']==='off'){http_response_code(403);exit;}
+// BEGIN BPS HTTPS
+function bpsHttps(array $server, array $trusted): bool {
+    if (in_array($server['HTTPS'] ?? '', ['on','1'], true)) return true;
+    $peer = $server['REMOTE_ADDR'] ?? '';
+    return ($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'
+        && filter_var($peer, FILTER_VALIDATE_IP) !== false
+        && in_array($peer, $trusted, true);
+}
+// END BPS HTTPS
+$proxyFile = dirname(__DIR__).'/barnes-private/trusted-proxies.php';
+$trusted = is_readable($proxyFile) ? require $proxyFile : [];
+if(!bpsHttps($_SERVER,$trusted)){http_response_code(403);exit;}
 const BASE='https://staging.tulsapickem.com/bps/signup/';
 $dir='/home3/tulsapickem/barnes-private';
 $owner=defined('OWNER_VIEW');

@@ -54,9 +54,12 @@ for suffix in staging management xframes; do
  export "$name=$pw"
 done
 php -m | grep -iq pdo_mysql
-printf '%s\n' '<?php return getenv();' > /tmp/bps-private.php
-sed 's|/REPLACE/WITH/PRIVATE/PATH|/tmp|' install/bps-check.php >/tmp/bps-ci.php
-php /tmp/bps-ci.php | tee /tmp/bps-results
+php tests/https.php
+web=$(mktemp -d)
+mkdir "$web/public_html" "$web/barnes-private"
+printf '%s\n' '<?php return getenv();' > "$web/barnes-private/bps-private.php"
+cp install/bps-check.php "$web/public_html/"
+php "$web/public_html/bps-check.php" | tee /tmp/bps-results
 [[ $(grep -c PASS /tmp/bps-results) == 3 ]]
 
 bash tests/api.sh
