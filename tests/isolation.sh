@@ -58,3 +58,5 @@ printf '%s\n' '<?php return getenv();' > /tmp/bps-private.php
 sed 's|/REPLACE/WITH/PRIVATE/PATH|/tmp|' install/bps-check.php >/tmp/bps-ci.php
 php /tmp/bps-ci.php | tee /tmp/bps-results
 [[ $(grep -c PASS /tmp/bps-results) == 3 ]]
+
+bash tests/api.sh
