@@ -1,0 +1,64 @@
+<!doctype html><html lang="en"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Barnes • Staging setup</title>
+<style>body{max-width:740px;margin:5vh auto;padding:20px;background:#101c30;color:#eef6ff;font:17px/1.5 system-ui}strong,a{color:#62e6ce}button{padding:12px 18px;background:#62e6ce;color:#102030;border:0;border-radius:8px;font:bold 16px system-ui;cursor:pointer}section{padding:18px 24px;margin:18px 0;background:#20334e;border-radius:14px}input{display:block;box-sizing:border-box;width:100%;font:15px monospace;padding:10px;margin:6px 0 14px}h2{margin:0 0 12px}</style>
+<strong>BARNES PROSHOP SYSTEMS &nbsp; / &nbsp; STAGING</strong>
+<h1>Connect your two shops</h1>
+<p>Use this file locally on a trusted PC. Each pair grants access to shared demo records. Keep this page open until both shops are activated. Reloading loses these tokens.</p>
+<button id="start">Generate two token pairs</button>
+<div id="result"></div>
+<script>
+async function provision(location,write=true){
+ const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+ const secret=()=>hex(crypto.getRandomValues(new Uint8Array(32)))
+ const device=secret(),staff=secret()
+ const digest=async t=>hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t))))
+ const d=crypto.randomUUID(),s=crypto.randomUUID()
+ const sql=`USE barnesps_staging;
+START TRANSACTION;
+UPDATE businesses b JOIN business_identity i ON i.business_id=b.id JOIN bps_registry r ON r.singleton=1
+SET b.enabled=1 WHERE b.id='demo' AND b.database_key='barnesps_staging'
+ AND i.environment_name='staging' AND r.environment_name='staging';
+INSERT INTO licenses (business_id,plan_name,expires_utc,enabled)
+SELECT id,'staging test',UTC_TIMESTAMP()+INTERVAL 7 DAY,1 FROM businesses WHERE id='demo' AND enabled=1
+ON DUPLICATE KEY UPDATE expires_utc=UTC_TIMESTAMP()+INTERVAL 7 DAY,enabled=1;
+INSERT INTO devices (id,business_id,location_id,label,token_hash)
+VALUES ('${d}','demo','${location}','Desktop staging',UNHEX('${await digest(device)}'));
+INSERT INTO api_staff (id,business_id,token_hash,expires_utc,enabled,can_write)
+VALUES ('${s}','demo',UNHEX('${await digest(staff)}'),UTC_TIMESTAMP()+INTERVAL 7 DAY,1,${write?1:0});
+COMMIT;
+`
+ const revoke=`USE barnesps_staging;
+UPDATE devices SET revoked_utc=UTC_TIMESTAMP() WHERE id='${d}' AND business_id='demo';
+UPDATE api_staff SET enabled=0 WHERE id='${s}' AND business_id='demo';`
+ return {sql,revoke,device,staff}
+}
+
+async function generate(){
+ const pairs=await Promise.all(['sheridan','broken-arrow'].map(loc=>provision(loc)))
+ const out=document.getElementById('result')
+ function download(file,sql){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([sql],{type:'text/plain'}))
+  a.download=file;a.textContent='Download '+file;out.append(a,document.createElement('br'))
+ }
+ out.innerHTML='<p>Import 02 in barnesps_staging once after 01. Save 03 privately for later revocation only. These files contain hashes, not the tokens. Access lasts seven days from import.</p>'
+ download('02-activate.sql',pairs.map(p=>p.sql).join('\n'))
+ download('03-revoke.sql',pairs.map(p=>p.revoke).join('\n'))
+ pairs.forEach((p,i)=>{
+  const box=document.createElement('section')
+  box.innerHTML='<h2>'+['Sheridan Lanes','Broken Arrow Lanes'][i]+'</h2>'
+  for(const key of ['device','staff']){
+   const label=document.createElement('label'),field=document.createElement('input')
+   label.textContent=key==='staff'?'Staff token':'Device token'
+   field.readOnly=true;field.value=p[key];field.onclick=()=>field.select()
+   label.append(field);box.append(label)
+  }
+  out.append(box)
+ })
+}
+document.getElementById('start').onclick=async function(){
+ this.disabled=true
+ try{await generate()}catch{document.getElementById('result').textContent='Open the extracted HTML file locally in current Chrome or Edge.'}
+}
+</script></html>

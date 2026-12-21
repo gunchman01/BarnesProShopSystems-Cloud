@@ -44,7 +44,15 @@ foreach([$device,$staff] as $secret){
 }
 if(array_diff(array_keys($_GET),['resource','after','id','cursor']))reply(400,['error'=>'unexpected_parameter']);
 $password=getenv('BPS_STAGING_PASSWORD');
-if(!$password)reply(503,['error'=>'unconfigured']);
+$writes=getenv('BPS_STAGING_WRITES')==='1';
+if($password===false){
+    $private=dirname(__DIR__).'/barnes-private/staging.php';
+    if(!is_readable($private))reply(503,['error'=>'unconfigured']);
+    $settings=require $private;
+    $password=$settings['barnesps_staging']??null;
+    $writes=($settings['allow_test_writes']??false)===true;
+}
+if(!is_string($password)||$password===''||$password==='REPLACE_ME')reply(503,['error'=>'unconfigured']);
 $db=new PDO('mysql:host=localhost;dbname=barnesps_staging;charset=utf8mb4','barnesps_staging',$password,
     [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
 $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');

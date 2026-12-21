@@ -50,7 +50,7 @@ if($route==='changes'){
 }
 if(!$write)reply(405,['error'=>'post_required']);
 $user=$context[0];
-if(!(int)$user['can_write']||getenv('BPS_STAGING_WRITES')!=='1')reply(403,['error'=>'write_disabled']);
+if(!(int)$user['can_write']||!$writes)reply(403,['error'=>'write_disabled']);
 if(strtolower(trim(explode(';',$_SERVER['CONTENT_TYPE']??'')[0]))!=='application/json')reply(415,['error'=>'json_required']);
 $raw=file_get_contents('php://input',false,null,0,131073);
 if(strlen($raw)>131072)reply(413,['error'=>'size']);

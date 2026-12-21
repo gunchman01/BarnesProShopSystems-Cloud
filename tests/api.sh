@@ -22,7 +22,10 @@ INSERT INTO drill_layouts(id,ball_id,hand,measurements) VALUES ('sheet','ball','
 SQL
 tmp=$(mktemp -d)
 echo '<?php if(isset($_SERVER["HTTP_X_CI_TLS"])) $_SERVER["HTTPS"]="on"; require "v1.php";' > "$tmp/router.php"
-(cd api/public_html && exec env BPS_STAGING_WRITES=1 BPS_STAGING_PASSWORD="$barnesps_staging" php -S 127.0.0.1:18991 "$tmp/router.php") >"$tmp/log" 2>&1 &
+mkdir "$tmp/public_html" "$tmp/barnes-private"
+cp api/public_html/*.php "$tmp/public_html/"
+sed "s/REPLACE_ME/$barnesps_staging/" api/staging.example.php > "$tmp/barnes-private/staging.php"
+(cd "$tmp/public_html" && exec php -S 127.0.0.1:18991 "$tmp/router.php") >"$tmp/log" 2>&1 &
 pid=$!
 trap 'kill "$pid" || true' EXIT
 sleep 1
@@ -63,6 +66,15 @@ rm -r "$tmp/pair"
 check 403 save "$a" "$staff" POST
 sql -e "UPDATE api_staff SET can_write=1"
 A="$a" B="$b" STAFF="$staff" TMP="$tmp" npx --yes node@22.16.0 tests/sync.mjs
+npx --yes node@22.16.0 tests/activation.mjs "$tmp"
+sql < "$tmp/activate.sql"
+for loc in sheridan broken-arrow; do
+ read -r dev worker < "$tmp/$loc"
+ check 200 session "$dev" "$worker"
+ jq -e --arg loc "$loc" '.location_id==$loc and .can_write==1' "$tmp/result"
+done
+sql < "$tmp/revoke.sql"
+check 403 session "$dev" "$worker"
 sql -e "UPDATE devices SET revoked_utc=UTC_TIMESTAMP() WHERE id='a'"
 check 403 customers "$a"
 sql -e "UPDATE licenses SET enabled=0"
