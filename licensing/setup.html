@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Barnes | Private setup</title><style>body{font:17px/1.5 system-ui;background:#101c30;color:white;max-width:700px;margin:8vh auto;padding:20px}input,button{font:inherit;padding:10px;display:block;width:95%;margin:10px 0 20px}a,button{color:#65ead0}button{background:#203650}code{overflow-wrap:anywhere}</style>
+<h1>Barnes • Private setup</h1><p>Open this file locally once. Store the administrator key in a password manager and keep a private backup of the generated PHP file. Replacing the signing seed will break existing device renewals.</p>
+<label>barnesps_management password<input type=password autocomplete=off id=p></label>
+<label>Trusted proxy IP, only if confirmed by AOD (optional)<input id=ip></label>
+<button id=start>Generate private settings</button><div id=result></div>
+<script>
+const get=id=>document.getElementById(id)
+get('start').onclick=async function(){
+ if(location.protocol!=='file:'||!get('p').value||!/^[0-9a-fA-F:.]*$/.test(get('ip').value))return alert('Extract and open locally. Check the password and optional proxy IP.')
+ const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('')
+ const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)))
+ const key=random(),hash=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)))
+ const pass=btoa(Array.from(new TextEncoder().encode(get('p').value),x=>String.fromCharCode(x)).join(''))
+ const config="<?php\nreturn ['password'=>base64_decode('"+pass+"'),'seed'=>'"+random()+"','admin_hash'=>'"+hash+"','proxies'=>['"+get('ip').value+"']];\n"
+ get('p').value=''
+ this.disabled=true
+ get('result').innerHTML='<p>Save your administrator key now</p><code>'+key+'</code><p><a download="license-config.php">Download license-config.php</a></p>'
+ document.querySelector('a').href=URL.createObjectURL(new Blob([config],{type:'application/octet-stream'}))
+}
+</script>

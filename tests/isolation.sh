@@ -63,3 +63,4 @@ php "$web/public_html/bps-check.php" | tee /tmp/bps-results
 [[ $(grep -c PASS /tmp/bps-results) == 3 ]]
 
 bash tests/api.sh
+bash tests/licenses.sh
