@@ -50,6 +50,16 @@ for token in "$a" "$b"; do
  check 200 'customer&id=c' "$token"
  jq -e '.customer.full_name=="Demo Bowler" and .balls[0].id=="ball" and .layouts[0].measurements.pitch==0' "$tmp/result"
 done
+node api/provision-staging.mjs broken-arrow "$tmp/pair" read
+sql < "$tmp/pair/activate.sql"
+dev=$(sed -n '2p' "$tmp/pair/PRIVATE.txt")
+worker=$(sed -n '4p' "$tmp/pair/PRIVATE.txt")
+check 200 session "$dev" "$worker"
+jq -e '.location_id=="broken-arrow" and .can_write==0' "$tmp/result"
+check 403 save "$dev" "$worker" POST
+sql < "$tmp/pair/revoke.sql"
+check 403 session "$dev" "$worker"
+rm -r "$tmp/pair"
 check 403 save "$a" "$staff" POST
 sql -e "UPDATE api_staff SET can_write=1"
 A="$a" B="$b" STAFF="$staff" TMP="$tmp" npx --yes node@22.16.0 tests/sync.mjs
