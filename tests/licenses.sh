@@ -39,7 +39,7 @@ text=post('issue',label='Test')
 code=re.search('BPS-[0-9A-F]{32}',text)[0]
 token=secrets.token_hex(32)
 def session(code='',secret=token):
- body=json.dumps(dict(code=code,token=secret,version='0.6.0',nonce=secrets.token_hex(16))).encode()
+ body=json.dumps(dict(code=code,token=secret,version='0.6.0-beta.1',nonce=secrets.token_hex(16))).encode()
  try:r=u.urlopen(u.Request(url+'license.php',body,{'Content-Type':'application/json'}))
  except u.HTTPError as e:return e.code
  packet=json.load(r)

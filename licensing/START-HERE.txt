@@ -1,0 +1,34 @@
+BARNES PROSHOP SYSTEMS | Private licensing beta 0.6.0-beta.1
+
+Start with one test computer and fictional data. Keep your working v0.5.5 installation separate.
+This portal manages access to the desktop test modules. It does not create production customer databases, process payments or send campaigns. The existing staging cloud is shared test data. Do not connect unrelated shops to it.
+
+1   Hosting
+Create admin.barnesproshopsystems.com in AOD and point admin in GoDaddy DNS to your current hosting address. Issue a trusted certificate, redirect HTTP to HTTPS and check Chrome for warnings. Use PHP 8.3 with PDO MySQL and sodium. The desktop uses https://admin.barnesproshopsystems.com/license.php for this pilot.
+
+2   Management database
+In phpMyAdmin back up barnesps_management. Select that database and import license.sql once. It adds pilot_shops, pilot_devices and pilot_audit. It seeds XFrames with five computer slots and all three modules, with no subscription expiration. Existing business registrations and customer data stay separate. Check that the database user can SELECT, INSERT and UPDATE the pilot tables.
+
+3   Private settings
+Extract this ZIP first. Open setup.html locally in Chrome or Edge on a trusted PC. Enter the barnesps_management password, leaving proxy blank unless AOD confirmed the exact trusted proxy address and that it overwrites incoming forwarded protocol headers. Generate once. Save the administrator key in a password manager. Download license-config.php and keep an encrypted backup. It contains credentials and the private signing seed. Never post it to chat, GitHub or public_html. The app pins the signing key at first HTTPS activation. Do not regenerate this file when updating the portal. Changing the signing seed prevents existing installations from verifying renewals.
+
+4   Upload to sites/admin.barnesproshopsystems.com/ only
+Create barnes-private alongside public_html. Upload these files individually.
+  barnes-private/portal.php
+  barnes-private/license-config.php  (generated in step 3)
+  public_html/index.php
+  public_html/license.php
+  public_html/portal.css
+Do not upload the ZIP, SQL or setup.html. If PHP cannot read the private folder, have AOD check the SELinux labels and PHP read access. Do not move credentials into public_html. If HTTPS detection fails ask AOD to normalize HTTPS for secure requests.
+Visit https://admin.barnesproshopsystems.com/ and sign in with the administrator key. Stop if the browser displays source code or certificate warnings.
+
+5   Activate a test computer
+Use XFrames or create a fictional shop. Set License enabled, choose POS, Inventory and Marketing independently, assign the computer limit and save. A blank end date means no subscription expiration. Open Computers & activation keys, enter a computer label and issue one key. Copy it immediately. Each unused key reserves one slot for 48 hours. Revoking a computer frees its slot. Only issue replacement keys for new test profiles. A revoked installation cannot switch businesses from within the beta.
+Use a spare computer or VM. The beta shares the existing application profile and installing over a working copy will restrict editing until activated. On a fresh desktop sign in as admin with the existing testing starter password abc12345, change it immediately, complete setup and open Admin > License. Enter the BPS key. Do not enter the portal admin key. No regular desktop update is published by the beta branch.
+
+6   Verify
+Switch modules in the portal and save. Click Check license on the desktop or restart. The desktop also checks hourly while running. Workers still have their normal role restrictions. POS alone allows untracked sales. Inventory alone supports product and stock management. Marketing is a local draft preview. The full retail dashboard is shown when all three modules are enabled.
+Try suspending the fictional shop, checking the license and confirming writes are blocked. Re-enable and check again. Offline use of a previously verified license is limited to seven days or the subscription end date, whichever comes first. Disconnected devices can retain older permissions until then. The portal shows device version and last licensing check, not customer synchronization health.
+
+Pilot limits
+These are test licenses. The desktop stores a signed license in operating system secure storage. There is no production billing, per-module expiration, production shop provisioning, hardware binding or administrator MFA in this build. Computer slots count activated local profiles. Keep your activation keys and administrative access private. Use a separate hosting access control for the owner page if available, without blocking the desktop license endpoint.

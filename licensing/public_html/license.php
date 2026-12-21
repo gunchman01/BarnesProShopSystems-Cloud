@@ -8,7 +8,7 @@ $code=$a['code']??'';
 $token=$a['token']??'';
 $version=$a['version']??'';
 $nonce=$a['nonce']??'';
-if(!is_string($token)||!preg_match('/^[a-f0-9]{64}$/D',$token)||!is_string($code)||($code!==''&&!preg_match('/^BPS-[0-9A-F]{32}$/D',$code))||!is_string($version)||!preg_match('/^[0-9.]{1,24}$/D',$version)||!is_string($nonce)||!preg_match('/^[0-9a-f]{32}$/D',$nonce))stop(400,'Invalid request');
+if(!is_string($token)||!preg_match('/^[a-f0-9]{64}$/D',$token)||!is_string($code)||($code!==''&&!preg_match('/^BPS-[0-9A-F]{32}$/D',$code))||!is_string($version)||!preg_match('/^[0-9a-zA-Z.-]{1,24}$/D',$version)||!is_string($nonce)||!preg_match('/^[0-9a-f]{32}$/D',$nonce))stop(400,'Invalid request');
 $db->beginTransaction();
 $hash=hash('sha256',$token,true);
 $where=$code!==''?'code_hash':'token_hash';
