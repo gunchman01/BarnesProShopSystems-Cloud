@@ -5,6 +5,8 @@ php -l api/public_html/v1.php
 sql(){ MYSQL_PWD=root mysql -uroot barnesps_staging "$@"; }
 sql < api/staff.sql
 sql < api/sync.sql
+sql < api/stock.sql
+sql -e "GRANT INSERT, UPDATE ON barnesps_staging.stock_snapshots TO 'barnesps_staging'@'localhost'"
 sql -e "GRANT INSERT,UPDATE ON barnesps_staging.customers TO 'barnesps_staging'@'localhost'; GRANT INSERT,UPDATE ON barnesps_staging.balls TO 'barnesps_staging'@'localhost'; GRANT INSERT,UPDATE ON barnesps_staging.drill_layouts TO 'barnesps_staging'@'localhost'; GRANT UPDATE ON barnesps_staging.sync_lock TO 'barnesps_staging'@'localhost'; GRANT INSERT ON barnesps_staging.change_log TO 'barnesps_staging'@'localhost';"
 a=$(openssl rand -hex 32)
 b=$(openssl rand -hex 32)
@@ -64,7 +66,18 @@ sql < "$tmp/pair/revoke.sql"
 check 403 session "$dev" "$worker"
 rm -r "$tmp/pair"
 check 403 save "$a" "$staff" POST
+stock(){
+ curl -sS -o "$tmp/stock" -w '%{http_code}' -H "X-BPS-Device: $1" -H "X-BPS-Staff: $staff" -H 'X-CI-TLS: 1' -H 'Content-Type: application/json' --data "$2" "$url?resource=stock"
+}
+[[ $(stock "$a" '[]') == 403 ]]
 sql -e "UPDATE api_staff SET can_write=1"
+[[ $(stock "$a" '[["SHOE",2]]') == 200 ]]
+jq -e '.location=="sheridan" and .peer==null' "$tmp/stock"
+[[ $(stock "$a" '[["SHOE",-2]]') == 422 ]]
+[[ $(stock "$b" '[["SHOE",0]]') == 200 ]]
+jq -e '.location=="broken-arrow" and .peer.location_id=="sheridan" and .peer.quantities==[["SHOE",2]]' "$tmp/stock"
+[[ $(stock "$a" '[]') == 200 ]]
+jq -e '.peer.location_id=="broken-arrow" and .peer.quantities==[["SHOE",0]]' "$tmp/stock"
 A="$a" B="$b" STAFF="$staff" TMP="$tmp" npx --yes node@22.16.0 tests/sync.mjs
 npx --yes node@22.16.0 tests/activation.mjs "$tmp"
 sql < "$tmp/activate.sql"

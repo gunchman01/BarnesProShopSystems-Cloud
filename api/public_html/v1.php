@@ -30,7 +30,7 @@ function bpsHttps(array $server, array $trusted): bool {
 $proxyFile = dirname(__DIR__).'/barnes-private/trusted-proxies.php';
 $trusted = is_readable($proxyFile) ? require $proxyFile : [];
 if(!bpsHttps($_SERVER,$trusted))reply(403,['error'=>'https_required']);
-$write=$_SERVER['REQUEST_METHOD']==='POST' && ($_GET['resource']??'')==='save';
+$write=$_SERVER['REQUEST_METHOD']==='POST' && in_array($_GET['resource']??'',['save','stock'],true);
 if(!$write && $_SERVER['REQUEST_METHOD']!=='GET'){
     header('Allow: GET');
     reply(405,['error'=>'read_only']);
@@ -75,6 +75,29 @@ AND b.database_key='barnesps_staging' AND b.id='demo'
 AND i.environment_name='staging' AND r.environment_name='staging'
 SQL,[hash('sha256',$device),hash('sha256',$staff)]);
 if(count($context)!==1)reply(403,['error'=>'access_denied']);
+if($route==='stock'){
+    if(!$write)reply(405,['error'=>'post_required']);
+    $user=$context[0];
+    if(!$writes||!(int)$user['can_write'])reply(403,['error'=>'write_disabled']);
+    $raw=file_get_contents('php://input',false,null,0,1048577);
+    if(strlen($raw)>1048576)reply(413,['error'=>'size']);
+    $items=json_decode($raw,false,5);
+    if(!is_array($items)||count($items)>10000)reply(422,['error'=>'invalid_request']);
+    $seen=[];
+    foreach($items as $pair){
+        if(!is_array($pair)||count($pair)!==2||!is_string($pair[0])||
+           !preg_match('/^[A-Z0-9._-]{1,48}$/D',$pair[0])||isset($seen[$pair[0]])||
+           !is_int($pair[1])||$pair[1]<0||$pair[1]>2147483647)reply(422,['error'=>'invalid_stock']);
+        $seen[$pair[0]]=true;
+    }
+    $db->prepare('INSERT INTO stock_snapshots(business_id,location_id,reported_utc,quantities) VALUES (?,?,UTC_TIMESTAMP(),?) ON DUPLICATE KEY UPDATE reported_utc=UTC_TIMESTAMP(),quantities=?')
+       ->execute([$user['business_id'],$user['location_id'],$raw,$raw]);
+    $other=rows($db,"SELECT s.location_id,DATE_FORMAT(s.reported_utc,'%Y-%m-%dT%H:%i:%sZ') AS stamp,s.quantities FROM stock_snapshots s JOIN locations l ON l.business_id=s.business_id AND l.id=s.location_id AND l.enabled=1 WHERE s.business_id=? AND s.location_id<>?",[$user['business_id'],$user['location_id']]);
+    $peer=$other[0]??null;
+    if($peer)$peer['quantities']=json_decode($peer['quantities'],true,5,JSON_THROW_ON_ERROR);
+    $db->commit();
+    reply(200,['location'=>$user['location_id'],'peer'=>$peer]);
+}
 if(in_array($route,['save','snapshot','changes'],true))require __DIR__.'/sync.php';
 if($route==='session')reply(200,$context[0]);
 function param(string $key): string {
