@@ -19,7 +19,8 @@ set_exception_handler(static function(Throwable $e): void {
     reply(503,['error'=>'unavailable']);
 });
 if(!in_array($_SERVER['HTTPS']??'', ['on','1'],true))reply(403,['error'=>'https_required']);
-if($_SERVER['REQUEST_METHOD']!=='GET'){
+$write=$_SERVER['REQUEST_METHOD']==='POST' && ($_GET['resource']??'')==='save';
+if(!$write && $_SERVER['REQUEST_METHOD']!=='GET'){
     header('Allow: GET');
     reply(405,['error'=>'read_only']);
 }
@@ -30,14 +31,19 @@ $staff=$_SERVER['HTTP_X_BPS_STAFF']??'';
 foreach([$device,$staff] as $secret){
     if(!preg_match('/^[a-f0-9]{64}$/D',$secret))reply(401,['error'=>'credentials_required']);
 }
-if(array_diff(array_keys($_GET),['resource','after','id']))reply(400,['error'=>'unexpected_parameter']);
+if(array_diff(array_keys($_GET),['resource','after','id','cursor']))reply(400,['error'=>'unexpected_parameter']);
 $password=getenv('BPS_STAGING_PASSWORD');
 if(!$password)reply(503,['error'=>'unconfigured']);
 $db=new PDO('mysql:host=localhost;dbname=barnesps_staging;charset=utf8mb4','barnesps_staging',$password,
     [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
-$db->exec('START TRANSACTION READ ONLY');
+$db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+$db->exec($write?'START TRANSACTION':'START TRANSACTION READ ONLY');
+if($write){
+    // One staging tenant. Serialize commits so change sequence order matches commit order.
+    rows($db,'SELECT singleton FROM business_identity WHERE singleton=1 FOR UPDATE');
+}
 $context=rows($db,<<<'SQL'
-SELECT b.id AS business_id,b.business_name,l.id AS location_id,l.location_name,s.id AS staff_id
+SELECT d.id AS device_id,s.can_write,b.id AS business_id,b.business_name,l.id AS location_id,l.location_name,s.id AS staff_id
 FROM devices d
 JOIN businesses b ON b.id=d.business_id AND b.enabled=1
 JOIN locations l ON l.business_id=b.id AND l.id=d.location_id AND l.enabled=1
@@ -50,6 +56,7 @@ AND b.database_key='barnesps_staging' AND b.id='demo'
 AND i.environment_name='staging' AND r.environment_name='staging'
 SQL,[hash('sha256',$device),hash('sha256',$staff)]);
 if(count($context)!==1)reply(403,['error'=>'access_denied']);
+if(in_array($route,['save','snapshot','changes'],true))require __DIR__.'/sync.php';
 if($route==='session')reply(200,$context[0]);
 function param(string $key): string {
     $v=$_GET[$key]??'';

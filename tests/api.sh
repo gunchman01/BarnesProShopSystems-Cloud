@@ -4,13 +4,15 @@ set -euo pipefail
 php -l api/public_html/v1.php
 sql(){ MYSQL_PWD=root mysql -uroot barnesps_staging "$@"; }
 sql < api/staff.sql
+sql < api/sync.sql
+sql -e "GRANT INSERT,UPDATE ON barnesps_staging.customers TO 'barnesps_staging'@'localhost'; GRANT INSERT,UPDATE ON barnesps_staging.balls TO 'barnesps_staging'@'localhost'; GRANT INSERT,UPDATE ON barnesps_staging.drill_layouts TO 'barnesps_staging'@'localhost'; GRANT INSERT ON barnesps_staging.change_log TO 'barnesps_staging'@'localhost';"
 a=$(openssl rand -hex 32)
 b=$(openssl rand -hex 32)
 staff=$(openssl rand -hex 32)
 sql <<SQL
 UPDATE businesses SET enabled=1 WHERE id='demo';
 INSERT INTO licenses VALUES ('demo','test',UTC_TIMESTAMP()+INTERVAL 1 DAY,1);
-INSERT INTO api_staff VALUES ('worker','demo',UNHEX(SHA2('$staff',256)),UTC_TIMESTAMP()+INTERVAL 1 HOUR,1);
+INSERT INTO api_staff VALUES ('worker','demo',UNHEX(SHA2('$staff',256)),UTC_TIMESTAMP()+INTERVAL 1 HOUR,1,0);
 INSERT INTO devices(id,business_id,location_id,label,token_hash) VALUES
 ('a','demo','sheridan','A',UNHEX(SHA2('$a',256))),('b','demo','broken-arrow','B',UNHEX(SHA2('$b',256)));
 INSERT INTO customers(id,full_name) VALUES ('c','Demo Bowler');
@@ -20,7 +22,7 @@ INSERT INTO drill_layouts(id,ball_id,hand,measurements) VALUES ('sheet','ball','
 SQL
 tmp=$(mktemp -d)
 echo '<?php if(isset($_SERVER["HTTP_X_CI_TLS"])) $_SERVER["HTTPS"]="on"; require "v1.php";' > "$tmp/router.php"
-(cd api/public_html && exec env BPS_STAGING_PASSWORD="$barnesps_staging" php -S 127.0.0.1:18991 "$tmp/router.php") >"$tmp/log" 2>&1 &
+(cd api/public_html && exec env BPS_STAGING_WRITES=1 BPS_STAGING_PASSWORD="$barnesps_staging" php -S 127.0.0.1:18991 "$tmp/router.php") >"$tmp/log" 2>&1 &
 pid=$!
 trap 'kill "$pid" || true' EXIT
 sleep 1
@@ -48,6 +50,9 @@ for token in "$a" "$b"; do
  check 200 'customer&id=c' "$token"
  jq -e '.customer.full_name=="Demo Bowler" and .balls[0].id=="ball" and .layouts[0].measurements.pitch==0' "$tmp/result"
 done
+check 403 save "$a" "$staff" POST
+sql -e "UPDATE api_staff SET can_write=1"
+A="$a" B="$b" STAFF="$staff" TMP="$tmp" npx --yes node@22.16.0 tests/sync.mjs
 sql -e "UPDATE devices SET revoked_utc=UTC_TIMESTAMP() WHERE id='a'"
 check 403 customers "$a"
 sql -e "UPDATE licenses SET enabled=0"
