@@ -40,7 +40,7 @@ $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 $db->exec($write?'START TRANSACTION':'START TRANSACTION READ ONLY');
 if($write){
     // One staging tenant. Serialize commits so change sequence order matches commit order.
-    rows($db,'SELECT singleton FROM business_identity WHERE singleton=1 FOR UPDATE');
+    if(!rows($db,'SELECT singleton FROM sync_lock WHERE singleton=1 FOR UPDATE'))reply(503,['error'=>'lock_missing']);
 }
 $context=rows($db,<<<'SQL'
 SELECT d.id AS device_id,s.can_write,b.id AS business_id,b.business_name,l.id AS location_id,l.location_name,s.id AS staff_id

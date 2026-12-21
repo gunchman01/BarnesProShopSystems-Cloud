@@ -5,7 +5,7 @@ php -l api/public_html/v1.php
 sql(){ MYSQL_PWD=root mysql -uroot barnesps_staging "$@"; }
 sql < api/staff.sql
 sql < api/sync.sql
-sql -e "GRANT INSERT,UPDATE ON barnesps_staging.customers TO 'barnesps_staging'@'localhost'; GRANT INSERT,UPDATE ON barnesps_staging.balls TO 'barnesps_staging'@'localhost'; GRANT INSERT,UPDATE ON barnesps_staging.drill_layouts TO 'barnesps_staging'@'localhost'; GRANT INSERT ON barnesps_staging.change_log TO 'barnesps_staging'@'localhost';"
+sql -e "GRANT INSERT,UPDATE ON barnesps_staging.customers TO 'barnesps_staging'@'localhost'; GRANT INSERT,UPDATE ON barnesps_staging.balls TO 'barnesps_staging'@'localhost'; GRANT INSERT,UPDATE ON barnesps_staging.drill_layouts TO 'barnesps_staging'@'localhost'; GRANT UPDATE ON barnesps_staging.sync_lock TO 'barnesps_staging'@'localhost'; GRANT INSERT ON barnesps_staging.change_log TO 'barnesps_staging'@'localhost';"
 a=$(openssl rand -hex 32)
 b=$(openssl rand -hex 32)
 staff=$(openssl rand -hex 32)

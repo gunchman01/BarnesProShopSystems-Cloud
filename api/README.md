@@ -1,17 +1,21 @@
-# Barnes cloud API • staging preview
+# Barnes cloud sync • development preview
 
-Development only. No deployment or desktop changes. Use synthetic data only. The API targets the combined demo database created by install/sql/01-barnesps_staging.sql. Do not repeat an existing import. The only additional schema is staff.sql. No production access or automatic activation.
+This branch targets only the synthetic demo in barnesps_staging. No production connection, existing desktop integration, customer import or AOD deployment. Do not upload this package or run any SQL on hosting yet.
 
-## Test
-The GitHub Actions isolation job provisions disposable MySQL fixtures and runs tests/api.sh. Never run fixture scripts on hosting. The loopback test router simulates HTTPS for the PHP handler. Real TLS, host PHP and desktop connectivity still need independent verification.
+## Run the tests
+Use the Staging database isolation workflow on the feature/staging-sync branch. It creates disposable MySQL databases using the initial installation scripts. tests/api.sh loads api/staff.sql then api/sync.sql once. It enables temporary fixtures only on GitHub-hosted runners. Never run the fixtures on hosting. A loopback PHP router simulates TLS. This does not test certificates or AOD.
 
-## Interface
-Only public_html/v1.php belongs in the document root. Requires trusted HTTPS, PHP 8.3 with PDO MySQL and server environment variable BPS_STAGING_PASSWORD. Use only the localhost barnesps_staging account with SELECT access to the demo tables. Keep secrets outside web directories and logs. Keep the site private until deployment review.
+## Staging prerequisites for later deployment
+PHP 8.3, PDO MySQL, trusted HTTPS, staging-only database user barnesps_staging on localhost, password via BPS_STAGING_PASSWORD. Only public_html contains web scripts. Keep all other files private. The API requires SELECT on its staging tables. Writes also require INSERT and UPDATE on customers, balls and drill_layouts, UPDATE on sync_lock for row locking, INSERT on change_log, BPS_STAGING_WRITES=1 and enabled api_staff.can_write. No production credentials. Each device and staff member needs an independent random 32-byte token encoded as 64 lowercase hex characters. Store only SHA-256 digests of those strings on the server. Do not log headers. Staff login, provisioning, role management and local data protection still need implementation before live use.
 
-GET /v1.php?resource=health checks PHP only. Other requests require X-BPS-Device and X-BPS-Staff headers with independent 64-character random lowercase hexadecimal tokens. Store SHA-256 digests of token text as binary. Device assigned to enabled location and staff token must share the active demo business and valid license. Provisioning and staff login are pending. CI generates temporary credentials. No live tokens are included.
+## Protocol
+GET v1.php?resource=health checks PHP only. Other calls require X-BPS-Device and X-BPS-Staff. Use session for identity, customers with optional after for lists, customer&id=... for a drill sheet. GET snapshot returns up to 1,000 active demo records total with a sequence cursor. GET changes&cursor=... returns current record versions for up to 50 log entries plus cursor and more. Only API writes create log entries. Do not edit the database directly. No deletion support.
 
-- session returns business, staff and location identity.
-- customers lists up to 100 active records by ID. Pass next as after until null.
-- customer&id=c returns the sample customer's details, balls and layouts in CI. Join layouts by ball_id.
+POST v1.php?resource=save with application/json. Example
 
-No writes, offline sync, production tenant routing or user interface yet. No role differentiation within the demo. Do not use this list as a sync feed because it excludes deleted records.
+    {"entity":"customer","id":"c1","base":0,"mutation":"unique-id","fields":{"full_name":"Example Bowler"}}
+
+Use a fresh UUID for each mutation. Retry with byte-identical JSON. Base 0 creates, otherwise supply the last revision reviewed. Ball creation needs customer_id and model_name. Layout creation needs ball_id, hand (left or right) and a nonempty measurements object. Send the full measurements object for changes. Measurement values are stored as supplied without drilling-specific validation. Parent links are immutable.
+
+## Local prototype
+Node 22.16+ with node:sqlite. Use a separate protected SQLite path per worker and device. Pass replica(path, JSON.stringify([business_id,device_id,staff_id]), transport(httpsEndpoint,deviceToken,staffToken)). First sync() downloads the demo. Call edit(entity,id,fields) offline, parents first. One outstanding edit per record. read(entity,id) separates the local draft from last known server values. Call sync() again to send pending changes and pull updates. No automatic background scheduler. Review queue() errors before resolve(seq,reviewedRevision,mergedFields). Passing null explicitly discards the draft. Review rejected dependents after correcting a parent. Network errors leave pending work intact. Do not use with live data.
