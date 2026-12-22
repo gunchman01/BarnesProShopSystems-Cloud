@@ -44,17 +44,71 @@ for(const select of document.querySelectorAll('select[name=package_name]')){
   if(raw)prior=JSON.parse(raw)
  }catch{}
  if(document.querySelector('.login'))return
+ // Enhance the active shop list only. Without JS all controls remain accessible.
+ const cards=new Map()
+ for(const section of document.querySelectorAll('main > section[id^="shop-"]')){
+  const header=section.querySelector(':scope > header')
+  const name=header?.querySelector('h2')
+  if(!name)continue
+  const panel=document.createElement('div')
+  panel.id=section.id+'-settings'
+  while(header.nextSibling)panel.append(header.nextSibling)
+  section.append(panel)
+  const toggle=document.createElement('button')
+  toggle.type='button'
+  toggle.className='quiet'
+  toggle.setAttribute('aria-controls',panel.id)
+  header.append(toggle)
+  const setOpen=open=>{
+   panel.hidden=!open
+   toggle.textContent=open?'▾ Collapse':'▸ Expand'
+   toggle.setAttribute('aria-expanded',String(open))
+   toggle.setAttribute('aria-label',(open?'Collapse ':'Expand ')+name.textContent)
+  }
+  cards.set(section.id,{section,setOpen,panel})
+  setOpen(false)
+  header.addEventListener('click',()=>setOpen(panel.hidden))
+ }
+ if(cards.size){
+  const bar=document.createElement('header')
+  const title=document.createElement('h2')
+  title.textContent='Shops ('+cards.size+')'
+  bar.append(title)
+  for(const open of [false,true]){
+   const button=document.createElement('button')
+   button.type='button'
+   button.className='quiet'
+   button.textContent=open?'Expand all':'Collapse all'
+   button.onclick=()=>cards.forEach(card=>card.setOpen(open))
+   bar.append(button)
+  }
+  cards.values().next().value.section.before(bar)
+  const reveal=hash=>{
+   const card=cards.get(hash.slice(1))
+   if(card){card.setOpen(true);card.section.scrollIntoView({block:'start'})}
+  }
+  for(const link of document.querySelectorAll('.alerts a[href^="#shop-"]')){
+   link.addEventListener('click',event=>{
+    if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey)reveal(link.hash)
+   })
+  }
+  window.addEventListener('hashchange',()=>reveal(location.hash))
+  reveal(location.hash)
+ }
  document.addEventListener('submit',event=>{
   const f=event.target
   if(event.defaultPrevented||!op(f)||op(f)==='logout')return
   const anchor=event.submitter||f.querySelector('button')||f
   const data={op:op(f),shop:shop(f),device:device(f),time:Date.now(),
+   expanded:[...cards.keys()].filter(id=>!cards.get(id).panel.hidden),
    y:scrollY,offset:anchor.getBoundingClientRect().top,
    open:sections.filter(d=>d.open).map(sectionKey)}
   try{sessionStorage.setItem(key,JSON.stringify(data))}catch{}
  })
  if(!prior||Date.now()-prior.time>120000||!new URLSearchParams(location.search).has('fresh')||
     !Array.isArray(prior.open))return
+ if(Array.isArray(prior.expanded))for(const id of prior.expanded)cards.get(id)?.setOpen(true)
+ cards.get('shop-'+prior.shop)?.setOpen(true)
  const notices=Array.from(document.querySelectorAll('main > aside:not(.alerts)'))
  if(!notices.length)return
  for(const d of sections)if(prior.open.includes(sectionKey(d)))d.open=true
