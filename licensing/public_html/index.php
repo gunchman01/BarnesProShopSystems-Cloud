@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/barnes-private/portal.php';
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+$today=gmdate('Y-m-d');
+$packages=['custom'=>['Custom',[],'',''],'core'=>['Core',[0,0,0],'24.99','249.99'],'professional'=>['Professional',[1,1,0],'44.99','449.99'],'complete'=>['Complete',[1,1,1],'59.99','599.99']];
+$cycles=['manual'=>'Manual / existing','trial'=>'30-day trial','monthly'=>'Monthly','annual'=>'Annual','founding'=>'Founding monthly'];
 ini_set('session.use_strict_mode','1');
 ini_set('session.use_only_cookies','1');
 ini_set('session.use_trans_sid','0');
@@ -56,6 +60,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   if(query('SELECT id FROM pilot_shops WHERE name=?',$name)->fetch())problem('That shop already exists.');
   query('INSERT INTO pilot_shops(name) VALUES(?)',$name);
   $id=(int)$db->lastInsertId();
+  query("INSERT INTO pilot_plans(shop,package_name,cycle) VALUES(?,'core','manual')",$id);
   audit($id,'Created Core license');
  }else{
   $s=query('SELECT * FROM pilot_shops WHERE id=? FOR UPDATE',$id)->fetch();
@@ -67,8 +72,36 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    $date=$_POST['expires']??'';
    if($date!==''&&(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)||gmdate('Y-m-d',strtotime($date.' UTC')?:0)!==$date))problem('Invalid expiry date.');
    $values=array_map(fn($key)=>(int)isset($_POST[$key]),['enabled','pos','inventory','marketing']);
+   $previous=query('SELECT * FROM pilot_plans WHERE shop=? FOR UPDATE',$id)->fetch();
+   $plan=$_POST['package_name']??'custom';
+   $cycle=$_POST['cycle']??'manual';
+   if(!isset($packages[$plan],$cycles[$cycle]))problem('Choose a valid plan and billing period.');
+   $trial=$previous['trial_end']??null;
+   $number=$previous['founder_number']??null;
+   $lock=$previous['founder_end']??null;
+   if($plan!=='custom')$values=[(int)isset($_POST['enabled']),...$packages[$plan][1]];
+   if($cycle==='trial'){
+    $trial??=gmdate('Y-m-d',strtotime($today.' +29 days UTC'));
+    if($trial<$today&&$values[0])problem('Trial ended. Choose a paid or manual license.');
+    $date=$trial;
+   }
+   if(in_array($cycle,['monthly','annual','founding'],true)){
+    if($plan==='custom'||!$date)problem('Choose a standard package and enter the last paid day.');
+    if($cycle==='founding'){
+     if($plan!=='complete')problem('Founding pricing requires Complete.');
+     if(!$number){
+      if(!isset($_POST['confirm_founder']))problem('Confirm the permanent founding slot first.');
+      if(!query('SELECT id FROM pilot_plan_lock WHERE id=1 FOR UPDATE')->fetchColumn())problem('Check the plans migration.');
+      $number=1+(int)query('SELECT founder_number FROM pilot_plans WHERE founder_number IS NOT NULL ORDER BY founder_number DESC LIMIT 1 FOR UPDATE')->fetchColumn();
+      if($number>25)problem('All 25 founding slots have been assigned.');
+      $lock=query('SELECT DATE_SUB(DATE_ADD(UTC_DATE(),INTERVAL 3 YEAR),INTERVAL 1 DAY)')->fetchColumn();
+     }
+     if($date>$lock||($lock<$today&&$values[0]))problem('Founding rate ends '.$lock.'. Use regular pricing after that date.');
+    }
+   }
+   query('INSERT INTO pilot_plans(shop,package_name,cycle,trial_end,founder_number,founder_end) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE package_name=?,cycle=?,trial_end=?,founder_number=?,founder_end=?',$id,$plan,$cycle,$trial,$number,$lock,$plan,$cycle,$trial,$number,$lock);
    query('UPDATE pilot_shops SET enabled=?,pos=?,inventory=?,marketing=?,seats=?,expires=? WHERE id=?',...array_merge($values,[$seats,$date?:null,$id]));
-   audit($id,'Enabled / POS / Inventory / Marketing = '.implode(' / ',$values).' · seats '.$seats.' · expires '.($date?:'never'));
+   audit($id,$plan.' · '.$cycle.' · Enabled / POS / Inventory / Marketing = '.implode(' / ',$values).' · seats '.$seats.' · expires '.($date?:'never'));
   }elseif($op==='issue'){
    if(!active($s)||$used>=$s['seats'])problem('Check license status and available computer slots.');
    $label=trim($_POST['label']??'');
@@ -91,26 +124,51 @@ $notice=$_SESSION['notice']??'';$key=$_SESSION['code']??'';
 unset($_SESSION['notice'],$_SESSION['code']);
 ?>
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Barnes • License administration</title><link rel="stylesheet" href="portal.css">
+<title>Barnes • License administration</title><link rel="stylesheet" href="portal.css?v=plans1"><script defer src="plans.js?v=1"></script>
 <main><header><strong>BARNES <span>PROSHOP SYSTEMS</span></strong><small>PRIVATE BETA</small></header>
 <?php if($notice):?><aside><?=e($notice)?><?php if($key&&isset($_SESSION['owner'])):?><input readonly value="<?=e($key)?>"><?php endif?></aside><?php endif?>
 <?php if(!isset($_SESSION['owner'])):?>
 <section class="login"><h1>Owner sign in</h1><small>Session check 2</small><?php form('login')?><label>Administrator key<input type="password" name="key" autocomplete="current-password" required></label><button>Sign in</button></form></section>
 <?php else:
-$shops=query('SELECT * FROM pilot_shops ORDER BY name')->fetchAll();
+$shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.founder_end FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id ORDER BY s.name')->fetchAll();
 $count=query('SELECT COUNT(*) FROM pilot_devices WHERE revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
 ?>
 <header><h1>Shop licenses</h1><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <p><?=count($shops)?> shops &nbsp; / &nbsp; <?=count(array_filter($shops,'active'))?> active licenses &nbsp; / &nbsp; <?=e($count)?> registered computers</p>
+<p><?= (int)query('SELECT COUNT(*) FROM pilot_plans WHERE founder_number IS NOT NULL')->fetchColumn()?> / 25 founding slots assigned · USD · Payments and renewals are recorded manually.</p>
+<?php $alerts=[];
+foreach($shops as $row){
+ if(!$row['enabled'])continue;
+ foreach(['expires'=>'Access','founder_end'=>'Founding price'] as $key=>$label){
+  if(!$row[$key]||($key==='founder_end'&&$row['cycle']!=='founding'))continue;
+  $days=(int)((strtotime($row[$key].' UTC')-strtotime($today.' UTC'))/86400);
+  if($days<=30)$alerts[]=[$row[$key],$row['id'],$row['name'],$label,$days];
+ }
+}
+sort($alerts);
+if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC</strong>
+<?php foreach($alerts as [$end,$shop,$name,$label,$days]):?><div><a href="#shop-<?=$shop?>"><?=e($name)?></a> · <?=$label?> <?= $days<0?'expired':($days===0?'ends today':'ends in '.$days.' days')?> · <?=e($end)?></div><?php endforeach?></aside><?php endif?>
 <section><?php form('create')?><label>New pro shop<input required name="name" placeholder="Business name"></label><button>Add Core license</button></form></section>
 <?php foreach($shops as $s):$id=(int)$s['id'];?>
-<section><header><h2><?=e($s['name'])?></h2><b><?=active($s)?'Active':($s['enabled']?'Expired':'Suspended')?></b></header>
+<section id="shop-<?=$id?>"><header><h2><?=e($s['name'])?></h2><b><?=active($s)?'Active':($s['enabled']?'Expired':'Suspended')?></b></header>
+<?php $plan=$s['package_name']??'custom';$cycle=$s['cycle']??'manual';?>
+<?php if($s['founder_number']):?><p>Founding shop #<?=$s['founder_number']?> · Rate protected through <?=e($s['founder_end'])?></p><?php endif?>
 <?php form('save',$id)?>
+<label>Package<select name="package_name">
+<?php foreach($packages as $k=>[$label,$bits,$monthly,$annual]):?>
+<option value="<?=$k?>" data-modules="<?=implode('',$bits)?>" data-monthly="<?=$monthly?>" data-annual="<?=$annual?>" <?=$plan===$k?'selected':''?>><?=$label?></option>
+<?php endforeach?></select></label>
+<label>Subscription<select name="cycle">
+<?php foreach($cycles as $k=>$label):?><option value="<?=$k?>" <?=$cycle===$k?'selected':''?>><?=$label?></option><?php endforeach?>
+</select></label>
+<output aria-live="polite" data-end="<?=e($s['trial_end']??gmdate('Y-m-d',strtotime($today.' +29 days UTC')))?>"></output>
+<?php if(!$s['founder_number']):?><label class="founder"><input type="checkbox" name="confirm_founder"> Assign one of 25 permanent founding slots at $39.99/month for three years</label><?php endif?>
+
 <div class="options"><b>Core included</b>
 <?php foreach(['enabled'=>'License enabled','pos'=>'POS','inventory'=>'Inventory','marketing'=>'Marketing'] as $k=>$label):?>
 <label><input type="checkbox" name="<?=$k?>" <?=$s[$k]?'checked':''?>> <?=$label?></label><?php endforeach?></div>
 <label>Computer limit<input type="number" min="1" max="100" name="seats" value="<?=$s['seats']?>" required></label>
-<label>Last valid day, UTC (blank for lifetime)<input type="date" name="expires" value="<?=e($s['expires'])?>"></label>
+<label>Last valid day · UTC<input type="date" name="expires" value="<?=e($s['expires'])?>"></label>
 <button>Save license</button></form>
 <details><summary>Computers &amp; activation keys</summary>
 <?php form('issue',$id)?><label>Computer label<input name="label" required placeholder="Front counter"></label><button>Issue one-time key</button></form>

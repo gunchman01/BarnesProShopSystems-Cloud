@@ -1,6 +1,8 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 2
 MYSQL_PWD=root mysql -uroot < licensing/license.sql
+MYSQL_PWD=root mysql -uroot < licensing/plans.sql
+MYSQL_PWD=root mysql -uroot < licensing/plans.sql
 MYSQL_PWD=root mysql -uroot -e "GRANT SELECT,INSERT,UPDATE ON barnesps_management.* TO 'barnesps_management'@'localhost'"
 tmp=$(mktemp -d)
 cp -r licensing/* "$tmp/"
@@ -62,6 +64,21 @@ def session(code='',secret=token):
  return json.loads(packet['payload'])
 assert session(code)['state']=='active'
 assert session(code,secrets.token_hex(32))==403
+from datetime import datetime,timezone,timedelta
+today=datetime.now(timezone.utc).date()
+def change(plan,cycle,**kw):return post('save',enabled=1,seats=1,package_name=plan,cycle=cycle,**kw)
+assert 'last paid day' in change('core','monthly')
+assert 'Changes saved' in change('core','monthly',expires=str(today),marketing=1)
+assert session()['modules']==[]
+assert 'ends today' in portal()
+assert 'Changes saved' in change('professional','annual',expires=str(today+timedelta(days=365)))
+assert session()['modules']==['pos','inventory']
+assert str(today+timedelta(days=29)) in change('complete','trial')
+assert session()['modules']==['pos','inventory','marketing']
+assert 'permanent founding slot' in change('complete','founding',expires=str(today))
+assert 'Founding shop #1' in change('complete','founding',expires=str(today),confirm_founder=1)
+assert 'Founding shop #1' in change('complete','founding',expires=str(today))
+assert 'Founding rate ends' in change('complete','founding',expires='2099-01-01')
 post('save',enabled=1,seats=1,marketing=1)
 assert session()['modules']==['marketing']
 assert 'computer slots' in post('issue',label='Extra')
