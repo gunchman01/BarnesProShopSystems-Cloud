@@ -17,22 +17,37 @@ python3 - <<'PY'
 import os,urllib.request as u,urllib.parse as p,re,json,secrets
 url='http://127.0.0.1:18992/'
 cookie=''
-def portal(data=None):
+def portal(data=None,target=url):
  global cookie
- r=u.urlopen(u.Request(url,None if data==None else p.urlencode(data).encode(),{'Cookie':cookie}),timeout=5) if data==None else None
+ r=u.urlopen(u.Request(target,None if data==None else p.urlencode(data).encode(),{'Cookie':cookie}),timeout=5) if data==None else None
  if data!=None:
   try:r=op.open(u.Request(url,p.urlencode(data).encode(),{'Cookie':cookie}))
   except u.HTTPError as e:r=e
  if r.headers.get('Set-Cookie'):cookie=r.headers['Set-Cookie'].split(';')[0]
  if data!=None:
   assert r.status==303,r.status
-  return portal()
+  return portal(target=p.urljoin(url,r.headers["Location"]))
  return r.read().decode()
 class Stop(u.HTTPRedirectHandler):
  def redirect_request(self,*args):return None
 op=u.build_opener(Stop)
 def csrf(page):return re.search('name="csrf" value="([a-f0-9]+)"',page)[1]
-page=portal(dict(csrf=csrf(portal()),op='login',key=os.environ['testkey']))
+initial=portal()
+assert 'Session check 2' in initial and cookie.startswith('__Host-BPSOwner2=')
+def denied(c,token,expected):
+ try:op.open(u.Request(url,p.urlencode(dict(op='login',csrf=token,key='test')).encode(),{'Cookie':c}))
+ except u.HTTPError as err:
+  assert expected in err.read().decode()
+  return
+ raise AssertionError('unexpected login')
+denied('',csrf(initial),'S2 -')
+denied('__Host-BPSOwner2='+secrets.token_hex(16),csrf(initial),'S3 -')
+denied(cookie,'stale','S5 -')
+bad=portal(dict(csrf=csrf(initial),op='login',key='invalid'))
+assert 'Sign-in failed.' in bad
+old=cookie
+page=portal(dict(csrf=csrf(bad),op='login',key=os.environ['testkey']))
+assert cookie!=old
 assert 'XFrames' in page
 def post(action,**kw):return portal(dict(csrf=csrf(page),op=action,id=1,**kw))
 text=post('issue',label='Test')

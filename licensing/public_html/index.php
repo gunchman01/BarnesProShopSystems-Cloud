@@ -2,26 +2,50 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/barnes-private/portal.php';
 ini_set('session.use_strict_mode','1');
-session_name('BPSOWNER');
+ini_set('session.use_only_cookies','1');
+ini_set('session.use_trans_sid','0');
+session_name('__Host-BPSOwner2');
+session_cache_limiter('');
+header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0');
+header('X-LiteSpeed-Cache-Control: no-cache');
+header('Vary: Cookie');
+$dir=dirname(__DIR__).'/barnes-private/owner-sessions';
+if(!is_dir($dir))@mkdir($dir,0700);
+if(is_dir($dir)&&!is_link($dir)&&is_writable($dir)){
+ ini_set('session.save_handler','files');
+ session_save_path($dir);
+}
+$sentCookie=isset($_COOKIE[session_name()]);
 session_set_cookie_params(['secure'=>true,'httponly'=>true,'samesite'=>'Strict','path'=>'/']);
-session_start();
+if(!session_start())stop(503,'S1 - PHP could not start the owner session. Check session storage with AOD.');
+$restored=isset($_SESSION['csrf']);
+function lostSession():never{
+ global $sentCookie;
+ if(!$sentCookie)stop(403,'S2 - The owner cookie was missing. Open the HTTPS admin site directly and allow first-party cookies.');
+ stop(503,'S3 - PHP could not restore the owner session. Reopen the admin home page. If repeated, ask AOD to check PHP session storage.');
+}
+if(isset($_GET['signed'])&&(!$restored||!isset($_SESSION['owner'])))lostSession();
 if(($_SESSION['until']??0)<time()||($_SESSION['owner']??'')!==$cfg['admin_hash'])unset($_SESSION['owner']);
 $_SESSION['csrf']??=bin2hex(random_bytes(24));
 function e($v){return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function form($op,$id=0){
- echo '<form method="post"><input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'"><input type="hidden" name="op" value="'.$op.'"><input type="hidden" name="id" value="'.$id.'">';
+ echo '<form method="post" action="./index.php"><input type="hidden" name="csrf" value="'.e($_SESSION['csrf']).'"><input type="hidden" name="op" value="'.$op.'"><input type="hidden" name="id" value="'.$id.'">';
 }
-function redirect():never{header('Location: ./',true,303);exit;}
+function redirect($login=false):never{
+ if(session_status()===PHP_SESSION_ACTIVE&&!session_write_close())stop(503,'S4 - PHP could not save the session.');
+ header('Location: ./?'.($login?'signed':'fresh').'='.bin2hex(random_bytes(10)),true,303);exit;
+}
 function problem($message):never{global $db;if($db->inTransaction())$db->rollBack();$_SESSION['notice']=$message;redirect();}
 if($_SERVER['REQUEST_METHOD']==='POST'){
- if(!hash_equals($_SESSION['csrf'],$_POST['csrf']??''))stop(403,'Refresh and try again.');
+ if(!$restored||!$sentCookie)lostSession();
+ if(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))stop(403,'S5 - Stale or missing form token. Reopen the admin home page and use one tab.');
  $op=$_POST['op']??'';
  if($op==='logout'){$_SESSION=[];session_destroy();redirect();}
  if($op==='login'){
   if(!hash_equals($cfg['admin_hash'],hash('sha256',trim($_POST['key']??''))))problem('Sign-in failed.');
-  session_regenerate_id(true);
+  if(!session_regenerate_id(true))stop(503,'S6 - PHP could not renew the owner session.');
   $_SESSION=['csrf'=>bin2hex(random_bytes(24)),'owner'=>$cfg['admin_hash'],'until'=>time()+1800];
-  redirect();
+  redirect(true);
  }
  if(!isset($_SESSION['owner']))stop(403,'Sign in again.');
  $id=(int)($_POST['id']??0);
@@ -71,7 +95,7 @@ unset($_SESSION['notice'],$_SESSION['code']);
 <main><header><strong>BARNES <span>PROSHOP SYSTEMS</span></strong><small>PRIVATE BETA</small></header>
 <?php if($notice):?><aside><?=e($notice)?><?php if($key&&isset($_SESSION['owner'])):?><input readonly value="<?=e($key)?>"><?php endif?></aside><?php endif?>
 <?php if(!isset($_SESSION['owner'])):?>
-<section class="login"><h1>Owner sign in</h1><?php form('login')?><label>Administrator key<input type="password" name="key" autocomplete="current-password" required></label><button>Sign in</button></form></section>
+<section class="login"><h1>Owner sign in</h1><small>Session check 2</small><?php form('login')?><label>Administrator key<input type="password" name="key" autocomplete="current-password" required></label><button>Sign in</button></form></section>
 <?php else:
 $shops=query('SELECT * FROM pilot_shops ORDER BY name')->fetchAll();
 $count=query('SELECT COUNT(*) FROM pilot_devices WHERE revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
