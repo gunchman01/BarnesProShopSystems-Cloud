@@ -228,6 +228,10 @@ release=session(action='updates',file='XFrames-Setup.exe')['release']
 assert release['digest']=='sha256:'+hashlib.sha256(b'demo').hexdigest()
 installer(release['ticket'],200)
 installer(release['ticket'],403,'apple')
+fixture='downloads/barnes-private/installers/0.6.0-beta.9/XFrames-Setup.exe'
+with open(fixture,'wb') as f:f.write(b'bad!')
+installer(release['ticket'],503)
+with open(fixture,'wb') as f:f.write(b'demo')
 print('Licensed update and manual link passed')
 print('XFrames import, 6263 record snapshot, incremental sync and safe replay passed')
 assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)

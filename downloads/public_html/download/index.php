@@ -45,6 +45,13 @@ if($method==='POST'){
   if($status===200){
    $stream=@fopen($available[$id],'rb');
    if($stream&&fstat($stream)['size']===$builds[$id][1]){
+    if(isset($builds[$id][4])){
+     $hash=hash_init('sha256');
+     hash_update_stream($hash,$stream);
+     if(!hash_equals($builds[$id][4],hash_final($hash))||!rewind($stream)){
+      http_response_code(503);exit('Installer verification failed. Contact Barnes support.');
+     }
+    }
     @set_time_limit(0);
     @ini_set('zlib.output_compression','0');
     while(ob_get_level()>0){if(!@ob_end_clean())break;}

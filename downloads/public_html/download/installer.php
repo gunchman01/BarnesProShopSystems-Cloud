@@ -27,11 +27,16 @@ $build=$builds[$answer['platform']];
 if($answer['build']!==$build||!isset($build[4]))rejectUpdate(503,'Release configuration mismatch.');
 [$name,$size]=$build;
 $file=dirname(__DIR__,2).'/barnes-private/installers/'.$version.'/'.$name;
-if(is_link($file)||!is_file($file)||filesize($file)!==$size||!hash_equals($build[4],hash_file('sha256',$file)))rejectUpdate(503,'Installer verification failed. Contact Barnes support.');
+$stream=!is_link($file)&&is_file($file)?@fopen($file,'rb'):false;
+if(!$stream||fstat($stream)['size']!==$size)rejectUpdate(503,'Installer missing or incomplete. Contact Barnes support.');
+$hash=hash_init('sha256');
+hash_update_stream($hash,$stream);
+if(!hash_equals($build[4],hash_final($hash))||!rewind($stream))rejectUpdate(503,'Installer verification failed. Contact Barnes support.');
 @set_time_limit(0);
 @ini_set('zlib.output_compression','0');
 while(ob_get_level()>0){if(!@ob_end_clean())break;}
 header('Content-Type: application/octet-stream');
 header('Content-Disposition: attachment; filename="'.$name.'"');
 header('Content-Length: '.$size);
-readfile($file);
+fpassthru($stream);
+fclose($stream);

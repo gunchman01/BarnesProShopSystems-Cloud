@@ -8,13 +8,12 @@ require __DIR__.'/release.php';
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Upgrade Barnes ProShop Systems</title><link rel="stylesheet" href="download.css">
 <main class="wrap"><p class="eyebrow">REGISTERED COMPUTERS</p><h1>Upgrade Barnes ProShop Systems</h1>
-<section><p>Version <?=htmlspecialchars($version)?> · Finish syncing and close Barnes first. Use your existing computer and operating system account.</p>
-<form method="post" action="installer.php">
+<section><form method="post" action="installer.php"><p>Version <?=htmlspecialchars($version)?> · Finish syncing and close Barnes first. Use your existing computer and operating system account.</p>
 <input type="hidden" name="ticket">
 <fieldset><legend>Select your computer</legend>
 <?php foreach($builds as $id=>$build):?>
-<button name="platform" value="<?=htmlspecialchars($id)?>" disabled><?=htmlspecialchars($build[2].' · '.$build[3])?></button>
+<p><button name="platform" value="<?=htmlspecialchars($id)?>" disabled><?=htmlspecialchars($build[2].' · '.$build[3])?></button></p>
 <?php endforeach?></fieldset>
 <p role="status">Open the full private link from Barnes to enable downloads.</p></form>
-<p>Windows users can run Setup over the current installation. On Mac, drag Barnes into Applications and replace the old copy. Keep your existing profile and sign in as usual. Contact Greg if prompted to activate again.</p></section></main>
+<aside><h2>Keep your existing setup</h2><p>Windows users can run Setup over the current installation. On Mac, drag Barnes into Applications and replace the old copy. Keep your existing profile and sign in as usual. Contact Greg if prompted to activate again.</p></aside></section></main>
 <script src="upgrade.js"></script></html>
