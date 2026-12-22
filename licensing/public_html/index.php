@@ -44,6 +44,13 @@ function redirect($login=false):never{
  if(session_status()===PHP_SESSION_ACTIVE&&!session_write_close())stop(503,'S4 - PHP could not save the session.');
  header('Location: ./?'.($login?'signed':'fresh').'='.bin2hex(random_bytes(10)),true,303);exit;
 }
+if(isset($_GET['xframes_import'])){
+ if(!isset($_SESSION['owner']))stop(403,'Sign in to Barnes administration first.');
+ if(!$backups)stop(503,'Install the shop backup tools first.');
+ if($_SERVER['REQUEST_METHOD']==='POST'&&(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])))stop(403,'Reopen the import page.');
+ require dirname(__DIR__).'/barnes-private/xframes-import.php';
+ exit;
+}
 function problem($message):never{global $db;if($db->inTransaction())$db->rollBack();$_SESSION['notice']=$message;redirect();}
 if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!$restored||!$sentCookie)lostSession();

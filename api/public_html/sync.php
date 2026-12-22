@@ -16,6 +16,14 @@ function record(array $row,string $type): array {
 }
 if($route==='snapshot'){
     $cursor=(string)rows($db,'SELECT COALESCE(MAX(seq),0) AS n FROM change_log')[0]['n'];
+    // Stream the same snapshot shape inside the existing transaction.
+    $large=($user['environment']??'')==='production' && ($user['business_id']??'')==='xframes';
+    $limit=$large?'':' LIMIT 1001';
+    if($large){
+        $db->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY,false);
+        echo '{"records":[';
+        $separator='';
+    }
     $records=[];
     foreach($models as $type=>[$table]){
         $filter=match($type){
@@ -23,12 +31,18 @@ if($route==='snapshot'){
             'ball'=>'customer_id IN (SELECT id FROM customers WHERE deleted_utc IS NULL)',
             'layout'=>'ball_id IN (SELECT b.id FROM balls b JOIN customers c ON c.id=b.customer_id WHERE b.deleted_utc IS NULL AND c.deleted_utc IS NULL)'
         };
-        $q=$db->query("SELECT * FROM $table WHERE deleted_utc IS NULL AND $filter ORDER BY id LIMIT 1001");
+        $q=$db->query("SELECT * FROM $table WHERE deleted_utc IS NULL AND $filter ORDER BY id$limit");
         while($row=$q->fetch(PDO::FETCH_ASSOC)){
+            if($large){
+                echo $separator,json_encode(record($row,$type),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+                $separator=',';
+                continue;
+            }
             if(count($records)>=1000)reply(413,['error'=>'demo_limit']);
             $records[]=record($row,$type);
         }
     }
+    if($large)exit('],"cursor":'.json_encode($cursor).'}');
     reply(200,compact('records','cursor'));
 }
 if($route==='changes'){

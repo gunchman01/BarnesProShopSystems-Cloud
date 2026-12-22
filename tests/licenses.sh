@@ -22,6 +22,22 @@ cp api/public_html/sync.php "$tmp/barnes-private/"
 echo '<?php return ["barnesps_xframes"=>getenv("barnesps_xframes"),"barnesps_shop01"=>getenv("shop01")];' > "$tmp/barnes-private/shops.php"
 echo '<?php return ["password"=>getenv("barnesps_management"),"writes"=>true];' > "$tmp/barnes-private/production.php"
 cd "$tmp"
+php barnes-private/nightly.php setup
+node - <<'JS'
+const c=require('crypto'),salt=c.randomBytes(16),iv=c.randomBytes(12)
+const cipher=c.createCipheriv('aes-256-gcm',c.pbkdf2Sync('test import only',salt,600000,32,'sha256'),iv)
+const magic=Buffer.from('XFT1')
+cipher.setAAD(magic)
+const customers=Array.from({length:1050},(_,i)=>({id:i+1,name:'Test '+i}))
+customers.push({id:2000,name:'First'})
+const ball={id:5,customer_id:1,ball_style:'Sample',dominant_hand:'both',grip_type:'fingertip'}
+for(const side of ['right','left']){
+ ball[side+'_finger_count']=1
+ ball[side+'_fingers']=JSON.stringify([{name:'Middle',span:'4 1/2',reverse_pitch:'1/4'}])
+}
+const data=Buffer.concat([cipher.update(JSON.stringify({format:1,customers,balls:[ball,{...ball,id:6,customer_id:2000}]})),cipher.final()])
+require('fs').writeFileSync('sample.xft',Buffer.concat([magic,salt,iv,cipher.getAuthTag(),data]))
+JS
 for f in */*.php;do php -l "$f";done
 export testkey=$(openssl rand -hex 32)
 echo '<?php return ["password"=>getenv("barnesps_management"),"seed"=>hash("sha256","ci only"),"admin_hash"=>hash("sha256",getenv("testkey"))];' > barnes-private/license-config.php
@@ -130,6 +146,41 @@ for staff,device,name in [(a,token,'First'),(b,t2,'Second')]:
 for staff,device,name in [(a,token,'First'),(b,t2,'Second')]:
  records=shop(staff,'snapshot',device=device)['records']
  assert len(records)==1 and records[0]['data']['full_name']==name
+def xf(mode='preview',confirm='IMPORT XFRAMES',password='test import only'):
+ boundary=secrets.token_hex()
+ parts=[]
+ for k,v in dict(mode=mode,csrf=csrf(page),confirm=confirm,**{'pass':password}).items():
+  parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+ parts.extend([f'--{boundary}\r\nContent-Disposition: form-data; name="snapshot"; filename="test.xft"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode(),open('sample.xft','rb').read(),f'\r\n--{boundary}--\r\n'.encode()])
+ return u.urlopen(u.Request(url+'index.php?xframes_import=1',b''.join(parts),{'Cookie':cookie,'Content-Type':'multipart/form-data; boundary='+boundary})).read().decode()
+assert 'Wrong passphrase' in xf(password='bad')
+assert 'Preview again' in xf('commit')
+preview=xf()
+assert 'Bowlers · 1050' in preview and 'Skipped for review · 2' in preview,preview[:800]
+before=shop(a,'snapshot')
+assert len(before['records'])==1
+assert 'Preview again' in xf('commit','wrong')
+xf()
+out=xf('commit')
+assert 'Import complete' in out,out[:800]
+assert 'Preview again' in xf('commit')
+snap=shop(a,'snapshot')
+assert len(snap['records'])==1054
+assert snap['records'][-1]['data']['measurements']['fingers'][0]['values'][2]=='1/4 Reverse'
+assert len(shop(b,'snapshot',device=t2)['records'])==1
+cursor=before['cursor']
+total=0
+while True:
+ changes=shop(a,'changes&cursor='+cursor)
+ total+=len(changes['records'])
+ cursor=changes['cursor']
+ if not changes['more']:break
+assert total==1053 and cursor==snap['cursor']
+customer=next(r['data'] for r in snap['records'] if r['data'].get('source_id')=='xframes:1')
+assert shop(a,'save',dict(entity='customer',id=customer['id'],base=1,mutation='edit-test',fields=dict(full_name='Edited')))['revision']==2
+assert 'No new eligible records' in xf()
+assert any(r['data'].get('full_name')=='Edited' for r in shop(a,'snapshot')['records'])
+print('XFrames import, 1054 record snapshot, incremental sync and safe replay passed')
 assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)
 newcode=re.search('BPS-[0-9A-F]{32}',second('issue',label='Guided PC'))[0]
 client=secrets.token_hex(32)
@@ -235,7 +286,6 @@ assert session()['state']=='revoked'
 PY
 node -e "const p=require('./packet.json'),c=require('crypto');if(!c.verify(null,Buffer.from(p.payload),{key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),Buffer.from(p.key,'base64')]),format:'der',type:'spki'},Buffer.from(p.signature,'base64')))process.exit(1)"
 echo 'Admin, registration, device limits, suspension, expiry, revocation and signed response passed'
-php barnes-private/nightly.php setup
 php barnes-private/nightly.php
 MYSQL_PWD=root mysql -uroot <<SQL
 CREATE DATABASE barnesps_recovery;

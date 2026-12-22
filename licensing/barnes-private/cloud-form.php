@@ -9,6 +9,9 @@
 <button>Prepare database</button></form>
 <?php else:?>
 <p><?=e($link['database_key'])?> · <?=e($link['business_id'])?></p>
+<?php if($backups && $link['business_id']==='xframes' && $link['database_key']==='barnesps_xframes'):?>
+<p><a href="./index.php?xframes_import=1">Import XFrames bowler data</a></p>
+<?php endif?>
 <?php form($link['online']?'pauseCloud':'enableCloud',$id)?><button><?=$link['online']?'Pause cloud access':'Enable cloud access'?></button></form>
 <p>One shared workstation assignment per activated computer. Issuing another token replaces the previous assignment.</p>
 <?php form('assignCloud',$id)?>
