@@ -137,7 +137,7 @@ unset($_SESSION['notice'],$_SESSION['code']);
 $shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.founder_end FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id ORDER BY s.name')->fetchAll();
 $count=query('SELECT COUNT(*) FROM pilot_devices WHERE revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
 ?>
-<?php if(isset($_SESSION['cloud_secret'])):?><aside>Copy this private staff token now. It expires in 30 days.<input readonly value="<?=e($_SESSION['cloud_secret'])?>"></aside><?php unset($_SESSION['cloud_secret']);endif?>
+<?php if(isset($_SESSION['cloud_secret'])):?><aside>Copy this private staff token now. Active workstations renew automatically. Inactive tokens expire within 30 days.<input readonly value="<?=e($_SESSION['cloud_secret'])?>"></aside><?php unset($_SESSION['cloud_secret']);endif?>
 <header><h1>Shop licenses</h1><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <p><?=count($shops)?> shops &nbsp; / &nbsp; <?=count(array_filter($shops,'active'))?> active licenses &nbsp; / &nbsp; <?=e($count)?> registered computers</p>
 <p><?= (int)query('SELECT COUNT(*) FROM pilot_plans WHERE founder_number IS NOT NULL')->fetchColumn()?> / 25 founding slots assigned · USD · Payments and renewals are recorded manually.</p>

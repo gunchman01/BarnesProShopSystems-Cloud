@@ -54,7 +54,15 @@ if($write&&!$writes)reply(403,['error'=>'write_disabled']);
 if($write&&!rows($db,'SELECT singleton FROM sync_lock WHERE singleton=1 FOR UPDATE'))reply(503,['error'=>'lock_missing']);
 verifyTenant($db,$user['business_id']);
 if(!rows($db,'SELECT id FROM shop_employees WHERE id=? AND device=?',[$user['staff_id'],$user['device_id']]))reply(403,['error'=>'access_denied']);
-if($route==='session')reply(200,$user);
+if($route==='session'){
+ // Only a successfully authenticated, unexpired pair can refresh its own lease.
+ $renew=$registry->prepare("UPDATE cloud_access SET expires=UTC_TIMESTAMP()+INTERVAL 30 DAY WHERE device=? AND staff_id=? AND staff_hash=? AND expires>UTC_TIMESTAMP() AND expires<UTC_TIMESTAMP()+INTERVAL 29 DAY");
+ $renew->execute([$user['device_id'],$user['staff_id'],hash('sha256',$staff,true)]);
+ $lease=rows($registry,'SELECT TIMESTAMPDIFF(SECOND,MAKEDATE(1970,1),expires) AS valid_until FROM cloud_access WHERE device=? AND staff_id=? AND staff_hash=? AND expires>UTC_TIMESTAMP()',[$user['device_id'],$user['staff_id'],hash('sha256',$staff,true)]);
+ if(!$lease)reply(403,['error'=>'access_denied']);
+ $user['valid_until']=(int)$lease[0]['valid_until'];
+ reply(200,$user);
+}
 if($route==='stock'){
  if(!$user['inventory'])reply(403,['error'=>'inventory_required']);
  $items=json_decode(file_get_contents('php://input',false,null,0,1048577),false,5);

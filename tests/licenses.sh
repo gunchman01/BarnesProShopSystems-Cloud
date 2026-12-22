@@ -28,7 +28,7 @@ pid=$!
 trap 'kill "$pid"; rm -r "$tmp"' EXIT
 sleep 1
 python3 - <<'PY'
-import os,urllib.request as u,urllib.parse as p,re,json,secrets
+import time,subprocess,os,urllib.request as u,urllib.parse as p,re,json,secrets
 url='http://127.0.0.1:18992/'
 cookie=''
 def portal(data=None,target=url):
@@ -89,6 +89,13 @@ def enroll(shop_id,dbkey,pc,location):
 a=enroll(1,'barnesps_xframes',1,'sheridan')
 assert shop(a)['business_id']=='xframes'
 worker=shop(a)['staff_id']
+def expiry(days):
+ subprocess.run(['mysql','-uroot','barnesps_management','-e',f'UPDATE cloud_access SET expires=UTC_TIMESTAMP()+INTERVAL {days} DAY WHERE device=1'],env=dict(os.environ,MYSQL_PWD='root'),check=True)
+expiry(2)
+assert shop(a)['valid_until']>time.time()+29*86400
+expiry(-1)
+assert shop(a)==403
+print('Renewal on authenticated session and expired token denial passed')
 renewed=re.search(r'readonly value="([0-9a-f]{64})"',post('assignCloud',computer=1,employee='Test Staff',location_id='sheridan'))[1]
 assert shop(a)==403 and shop(renewed)['staff_id']==worker
 a=renewed
