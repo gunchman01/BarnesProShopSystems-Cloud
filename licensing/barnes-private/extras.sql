@@ -1,0 +1,5 @@
+CREATE TABLE shop_employees (id CHAR(32) PRIMARY KEY, display_name VARCHAR(100) NOT NULL,device INT UNSIGNED NOT NULL,created_utc DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE shop_stock (location_id CHAR(36) PRIMARY KEY,quantities JSON NOT NULL,reported_utc DATETIME NOT NULL) ENGINE=InnoDB;
+ALTER TABLE change_log ADD COLUMN request_digest BINARY(32), ADD COLUMN staff_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin;
+CREATE TABLE sync_lock (singleton TINYINT PRIMARY KEY CHECK(singleton=1)) ENGINE=InnoDB;
+INSERT INTO sync_lock VALUES(1);

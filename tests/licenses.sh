@@ -4,13 +4,25 @@ MYSQL_PWD=root mysql -uroot < licensing/license.sql
 MYSQL_PWD=root mysql -uroot < licensing/plans.sql
 MYSQL_PWD=root mysql -uroot < licensing/plans.sql
 MYSQL_PWD=root mysql -uroot -e "GRANT SELECT,INSERT,UPDATE ON barnesps_management.* TO 'barnesps_management'@'localhost'"
+MYSQL_PWD=root mysql -uroot < production/management.sql
+export shop01=$(openssl rand -hex 32)
+MYSQL_PWD=root mysql -uroot <<SQL
+CREATE DATABASE barnesps_shop01;
+CREATE USER 'barnesps_shop01'@'localhost' IDENTIFIED BY '$shop01';
+GRANT SELECT,INSERT,UPDATE,CREATE,ALTER ON barnesps_xframes.* TO 'barnesps_xframes'@'localhost';
+GRANT SELECT,INSERT,UPDATE,CREATE,ALTER,REFERENCES ON barnesps_shop01.* TO 'barnesps_shop01'@'localhost';
+SQL
 tmp=$(mktemp -d)
 cp -r licensing/* "$tmp/"
+cp production/shop.php "$tmp/public_html/"
+cp api/public_html/sync.php "$tmp/barnes-private/"
+echo '<?php return ["barnesps_xframes"=>getenv("barnesps_xframes"),"barnesps_shop01"=>getenv("shop01")];' > "$tmp/barnes-private/shops.php"
+echo '<?php return ["password"=>getenv("barnesps_management"),"writes"=>true];' > "$tmp/barnes-private/production.php"
 cd "$tmp"
 for f in */*.php;do php -l "$f";done
 export testkey=$(openssl rand -hex 32)
 echo '<?php return ["password"=>getenv("barnesps_management"),"seed"=>hash("sha256","ci only"),"admin_hash"=>hash("sha256",getenv("testkey"))];' > barnes-private/license-config.php
-echo '<?php $_SERVER["HTTPS"]="on";require str_starts_with($_SERVER["REQUEST_URI"],"/license.php")?"license.php":"index.php";' > router.php
+echo '<?php $_SERVER["HTTPS"]="on";if(str_starts_with($_SERVER["REQUEST_URI"],"/shop.php")){require "shop.php";exit;} require str_starts_with($_SERVER["REQUEST_URI"],"/license.php")?"license.php":"index.php";' > router.php
 (cd public_html && exec php -S 127.0.0.1:18992 ../router.php) >log 2>&1 &
 pid=$!
 trap 'kill "$pid"; rm -r "$tmp"' EXIT
@@ -64,6 +76,40 @@ def session(code='',secret=token):
  return json.loads(packet['payload'])
 assert session(code)['state']=='active'
 assert session(code,secrets.token_hex(32))==403
+def shop(staff,resource='session',payload=None,device=token):
+ headers={'X-BPS-Device':device,'X-BPS-Staff':staff,'Content-Type':'application/json'}
+ try:return json.load(u.urlopen(u.Request(url+'shop.php?resource='+resource,None if payload is None else json.dumps(payload).encode(),headers)))
+ except u.HTTPError as e:return e.code
+def enroll(shop_id,dbkey,pc,location):
+ def action(op,**kw):return portal(dict(csrf=csrf(page),op=op,id=shop_id,**kw))
+ assert 'Changes saved' in action('provision',database_key=dbkey,location='Test',confirm_setup=1)
+ assert 'Changes saved' in action('enableCloud')
+ assigned=action('assignCloud',computer=pc,location_id=location,employee='Test Staff')
+ return re.search(r'readonly value="([0-9a-f]{64})"',assigned)[1]
+a=enroll(1,'barnesps_xframes',1,'sheridan')
+assert shop(a)['business_id']=='xframes'
+assert shop(a,'stock',[['TEST',2]])['peer']==None
+assert 'Second Shop' in portal(dict(csrf=csrf(page),op='create',name='Second Shop'))
+def second(op,**kw):return portal(dict(csrf=csrf(page),op=op,id=2,**kw))
+assert 'unassigned' in second('provision',database_key='barnesps_xframes',confirm_setup=1)
+code2=re.search('BPS-[0-9A-F]{32}',second('issue',label='Second PC'))[0]
+t2=secrets.token_hex(32)
+assert session(code2,t2)['state']=='active'
+b=enroll(2,'barnesps_shop01',2,'main')
+assert shop(a,device=t2)==403 and shop(b)==403
+assert shop(b,'stock',[],t2)==403
+assert shop(b,device=t2)['business_id']=='shop-2'
+for staff,device,name in [(a,token,'First'),(b,t2,'Second')]:
+ data=dict(entity='customer',id='same',base=0,mutation='same',fields=dict(full_name=name))
+ assert shop(staff,'save',data,device)['revision']==1
+ assert shop(staff,'save',data,device)['revision']==1
+for staff,device,name in [(a,token,'First'),(b,t2,'Second')]:
+ records=shop(staff,'snapshot',device=device)['records']
+ assert len(records)==1 and records[0]['data']['full_name']==name
+assert 'Changes saved' in second('pauseCloud')
+assert shop(b,device=t2)==403
+assert shop(a)['business_id']=='xframes'
+print('Provisioning, stock permissions, staff/device binding, tenant routing, offline replay and pause passed')
 from datetime import datetime,timezone,timedelta
 today=datetime.now(timezone.utc).date()
 def change(plan,cycle,**kw):return post('save',enabled=1,seats=1,package_name=plan,cycle=cycle,**kw)
@@ -83,7 +129,7 @@ post('save',enabled=1,seats=1,marketing=1)
 assert session()['modules']==['marketing']
 assert 'computer slots' in post('issue',label='Extra')
 post('save',seats=1)
-assert session()['state']=='suspended'
+assert session()['state']=='suspended' and shop(a)==403
 post('save',enabled=1,seats=1,expires='2001-01-01')
 assert session()['state']=='expired'
 post('revoke',device=1)

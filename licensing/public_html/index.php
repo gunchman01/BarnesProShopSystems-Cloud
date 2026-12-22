@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/barnes-private/portal.php';
 header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+$onboard=is_readable(dirname(__DIR__).'/barnes-private/shops.php');
+if($onboard)require dirname(__DIR__).'/barnes-private/onboard.php';
 $today=gmdate('Y-m-d');
 $packages=['custom'=>['Custom',[],'',''],'core'=>['Core',[0,0,0],'24.99','249.99'],'professional'=>['Professional',[1,1,0],'44.99','449.99'],'complete'=>['Complete',[1,1,1],'59.99','599.99']];
 $cycles=['manual'=>'Manual / existing','trial'=>'30-day trial','monthly'=>'Monthly','annual'=>'Annual','founding'=>'Founding monthly'];
@@ -66,7 +68,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   $s=query('SELECT * FROM pilot_shops WHERE id=? FOR UPDATE',$id)->fetch();
   if(!$s)problem('Shop unavailable.');
   $used=(int)query('SELECT COUNT(*) FROM pilot_devices WHERE shop=? AND revoked=0 AND (token_hash IS NOT NULL OR issued>=UTC_TIMESTAMP()-INTERVAL 48 HOUR)',$id)->fetchColumn();
-  if($op==='save'){
+  if($onboard&&in_array($op,['provision','enableCloud','pauseCloud','assignCloud'],true)){
+   onboard($s,$op);
+  }elseif($op==='save'){
    $seats=(int)($_POST['seats']??0);
    if($seats<max(1,$used)||$seats>100)problem('Check the device limit. Revoke unused keys first.');
    $date=$_POST['expires']??'';
@@ -133,6 +137,7 @@ unset($_SESSION['notice'],$_SESSION['code']);
 $shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.founder_end FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id ORDER BY s.name')->fetchAll();
 $count=query('SELECT COUNT(*) FROM pilot_devices WHERE revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
 ?>
+<?php if(isset($_SESSION['cloud_secret'])):?><aside>Copy this private staff token now. It expires in 30 days.<input readonly value="<?=e($_SESSION['cloud_secret'])?>"></aside><?php unset($_SESSION['cloud_secret']);endif?>
 <header><h1>Shop licenses</h1><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <p><?=count($shops)?> shops &nbsp; / &nbsp; <?=count(array_filter($shops,'active'))?> active licenses &nbsp; / &nbsp; <?=e($count)?> registered computers</p>
 <p><?= (int)query('SELECT COUNT(*) FROM pilot_plans WHERE founder_number IS NOT NULL')->fetchColumn()?> / 25 founding slots assigned · USD · Payments and renewals are recorded manually.</p>
@@ -170,6 +175,7 @@ if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC
 <label>Computer limit<input type="number" min="1" max="100" name="seats" value="<?=$s['seats']?>" required></label>
 <label>Last valid day · UTC<input type="date" name="expires" value="<?=e($s['expires'])?>"></label>
 <button>Save license</button></form>
+<?php if($onboard)require dirname(__DIR__).'/barnes-private/cloud-form.php';?>
 <details><summary>Computers &amp; activation keys</summary>
 <?php form('issue',$id)?><label>Computer label<input name="label" required placeholder="Front counter"></label><button>Issue one-time key</button></form>
 <?php foreach(query('SELECT *,issued>=UTC_TIMESTAMP()-INTERVAL 48 HOUR AS fresh FROM pilot_devices WHERE shop=? ORDER BY id DESC',$id) as $d):?>
