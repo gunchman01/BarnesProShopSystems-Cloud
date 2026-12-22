@@ -67,8 +67,8 @@ def post(action,**kw):return portal(dict(csrf=csrf(page),op=action,id=1,**kw))
 text=post('issue',label='Test')
 code=re.search('BPS-[0-9A-F]{32}',text)[0]
 token=secrets.token_hex(32)
-def session(code='',secret=token):
- body=json.dumps(dict(code=code,token=secret,version='0.6.0-beta.1',nonce=secrets.token_hex(16))).encode()
+def session(code='',secret=token,**extra):
+ body=json.dumps(dict(code=code,token=secret,version='0.6.0-beta.1',nonce=secrets.token_hex(16),**extra)).encode()
  try:r=u.urlopen(u.Request(url+'license.php',body,{'Content-Type':'application/json'}))
  except u.HTTPError as e:return e.code
  packet=json.load(r)
@@ -117,7 +117,25 @@ for staff,device,name in [(a,token,'First'),(b,t2,'Second')]:
 for staff,device,name in [(a,token,'First'),(b,t2,'Second')]:
  records=shop(staff,'snapshot',device=device)['records']
  assert len(records)==1 and records[0]['data']['full_name']==name
+assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)
+newcode=re.search('BPS-[0-9A-F]{32}',second('issue',label='Guided PC'))[0]
+client=secrets.token_hex(32)
+def wizard(action='preview',**args):return session(secret=client,action=action,setupCode=newcode,**args)
+preview=wizard()
+assert preview['locations']==['Test'] and preview['business']=='shop-2'
+assert session(secret=client)==403
+newstaff=secrets.token_hex(32)
+args=dict(person='Pilot',site=0,staff=newstaff,**{k:preview[k] for k in ['shop','business','locations']})
+assert wizard('enroll',**dict(args,business='xframes'))==409
+for _ in range(2):assert wizard('enroll',**args)['action']=='enroll'
+assert wizard('enroll',**dict(args,staff=secrets.token_hex(32)))==409
+assert shop(newstaff,device=client)['business_id']=='shop-2'
+assert shop(newstaff,device=token)==403
+assert session(secret=client,action='feedback',kind='Idea',message='<test>')['action']=='feedback'
+assert '&lt;test&gt;' in portal()
+assert session(secret=client,action='feedback',kind='Idea',message='z'*191)==400
 assert 'Changes saved' in second('pauseCloud')
+assert wizard()==409
 assert shop(b,device=t2)==403
 assert shop(a)['business_id']=='xframes'
 print('Provisioning, stock permissions, staff/device binding, tenant routing, offline replay and pause passed')

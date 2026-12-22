@@ -150,6 +150,10 @@ $count=query('SELECT COUNT(*) FROM pilot_devices WHERE revoked=0 AND token_hash 
 <header><h1>Shop licenses</h1><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <p><?=count($shops)?> shops &nbsp; / &nbsp; <?=count(array_filter($shops,'active'))?> active licenses &nbsp; / &nbsp; <?=e($count)?> registered computers</p>
 <p><?= (int)query('SELECT COUNT(*) FROM pilot_plans WHERE founder_number IS NOT NULL')->fetchColumn()?> / 25 founding slots assigned · USD · Payments and renewals are recorded manually.</p>
+<?php $feedback=query("SELECT a.occurred,s.name,a.event FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop WHERE a.event LIKE 'Feedback #%' ORDER BY a.id DESC LIMIT 50")->fetchAll();?>
+<details><summary>Beta feedback · Latest <?=count($feedback)?></summary>
+<?php foreach($feedback as $note):?><article><strong><?=e($note['name'])?></strong> · <?=e($note['occurred'])?> UTC<p><?=e($note['event'])?></p></article><?php endforeach?>
+</details>
 <?php $alerts=[];
 foreach($shops as $row){
  if(!$row['enabled'])continue;
