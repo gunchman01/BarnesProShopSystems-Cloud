@@ -1,0 +1,18 @@
+name: Review Actions storage
+on:
+  push:
+    branches: [maintenance/actions-retention]
+permissions:
+  actions: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          root="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$root/workflows" --jq '.workflows[].path'
+          gh api --paginate "$root/artifacts?per_page=100" --jq '.artifacts[]|select(.expired==false)|.name' | sort | uniq -c | head -30
+          gh api --paginate "$root/runs?per_page=100" --jq '.workflow_runs[]|select(.status=="completed")|[.path,.conclusion, .id, .updated_at]|@tsv' | awk '{k=$1" "$2; n[k]++;if(n[k]>2 || $2!="success"){if($2=="success" && $4<"'$(date -u -d '14 days ago' +%FT%TZ)'" || $2=="failure" && $4<"'$(date -u -d '7 days ago' +%FT%TZ)'") a[k]++}}END{for(k in n)print k,n[k],"eligible",a[k]+0}'
