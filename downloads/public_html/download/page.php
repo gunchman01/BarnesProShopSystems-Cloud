@@ -1,0 +1,30 @@
+<?php if(!isset($builds,$available))exit; ?>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Download Barnes ProShop Systems</title><link rel="icon" href="mark.svg"><link rel="stylesheet" href="download.css"></head>
+<body><header><div class="wrap"><a href="https://barnesproshopsystems.com/"><img src="mark.svg" alt="" width="46" height="46"><span>BARNES<small>PROSHOP SYSTEMS</small></span></a><b>Private beta</b></div></header>
+<main class="wrap"><div class="intro"><div><p class="eyebrow">DESKTOP APP &nbsp; / &nbsp; v<?=e($version)?></p>
+<h1>Download Barnes<br>ProShop Systems</h1><p>Use the activation key from your invitation to download the app for your shop.</p></div>
+<img src="bowling.svg" alt=""></div>
+<section><form method="post" action="/download/" autocomplete="off">
+<?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php endif?>
+<fieldset><legend>Choose your computer</legend><div class="platforms">
+<?php foreach($builds as $id=>[$file,$size,$name,$info]):?>
+<label class="card"><input type="radio" name="platform" value="<?=$id?>" <?=$choice===$id?'checked':''?> <?=isset($available[$id])?'':'disabled'?>>
+<span><strong><?=$name?></strong><small><?=$info?></small><small><?=isset($available[$id])?round($size/1000000).' MB · '.strtoupper(pathinfo($file,PATHINFO_EXTENSION)):'Unavailable'?></small></span></label>
+<?php endforeach?></div></fieldset>
+<?php if($available):?>
+<label for="key">Activation key</label>
+<div class="entry"><input id="key" name="key" type="password" autocomplete="off" spellcheck="false" placeholder="BPS-…" maxlength="64" required aria-describedby="hint">
+<button>Download installer <span aria-hidden="true">↓</span></button></div>
+<p id="hint">Downloading leaves your key unused. Enter it again when you open the app. Keys expire 48 hours after issue.</p>
+<?php else:?><p class="alert">Installers are being prepared. Please check back soon.</p><?php endif?>
+</form>
+<aside><h2>After downloading</h2><ol>
+<li><strong>Open the installer</strong><p>On Windows, run XFrames-Setup.exe. On Mac, open the DMG and drag the app to Applications.</p></li>
+<li><strong>Confirm your shop</strong><p>Enter your key and check the shop name and location before activating.</p></li>
+<li><strong>Create your sign-in</strong><p>Choose an administrator username and password. Select <em>Activate and sync</em>.</p></li></ol></aside></section>
+<details><summary>Which Mac installer do I need?</summary><p>Open the Apple menu and choose About This Mac. Choose Apple silicon for an Apple M-series chip or Intel for an Intel processor.</p></details>
+<details><summary>Already activated or seeing a security warning?</summary><p>For an existing installation, use Admin → Software updates. For a reinstall or a security warning, contact Greg before proceeding. Never email your key or password.</p></details>
+<footer><span>Beta testing · Use fictional customer records only</span><a href="mailto:gbarnes@barnesproshopsystems.com">Contact Greg ↗</a></footer>
+</main></body></html>

@@ -1,0 +1,28 @@
+Barnes ProShop Systems | Private beta installer page
+https://updates.barnesproshopsystems.com/download/
+
+On AOD use sites/updates.barnesproshopsystems.com as the starting folder.
+Leave existing update files in place. Back up any previous download folder.
+1. Upload public_html/download/ here with its contents intact. Check that public_html/download/index.php exists. Keep this guide and the ZIP outside public_html.
+2. Create barnes-private/installers/0.6.0-beta.8/ beside public_html. The path from the starting folder is barnes-private/installers/0.6.0-beta.8/. Keep installers outside every web root. PHP needs read access.
+3. Download the installer assets from your private draft releases while signed in to GitHub. Upload the .exe or .dmg files unchanged with the exact names below, one at a time. Start with Windows for Dan. Missing builds stay disabled.
+
+Windows 64-bit
+XFrames-Setup.exe (121168415 bytes)
+https://github.com/gunchman01/XFrames-Desktop/releases/tag/untagged-5098018c3875e3a6cfed
+
+Mac Apple silicon
+XFrames-Setup-arm64.dmg (121790654 bytes)
+https://github.com/gunchman01/XFrames-Desktop/releases/tag/untagged-e6626e590b736bbcb884
+
+Mac Intel
+XFrames-Setup-x64.dmg (127809668 bytes)
+https://github.com/gunchman01/XFrames-Desktop/releases/tag/untagged-563b3e1c62b0a13ec8c7
+
+4. Visit the HTTPS URL. Confirm the Windows option is available. Test with an unused Greg Test Shop key and confirm it still says Awaiting activation after the download. Compare the file's SHA-256 with the original from GitHub using Get-FileHash in PowerShell before distributing. The size check only detects missing or incomplete uploads.
+5. Share only the page URL and the tester's own unused key privately. Never put a key in the URL. Issue close to installation because keys expire 48 hours after issue. Pause or revoke access in the portal if needed. Downloading does not prove installation. Check the activated computer in the portal.
+
+Requirements
+PHP 8.3 with cURL and HTTPS enabled, plus outbound HTTPS access to admin.barnesproshopsystems.com/license.php running beta 8. No database setup, GitHub token or licensing configuration files on updates. No changes to admin or api. Exclude /download/ from caching and request-body logging. Apply host POST rate limits. If the site reports HTTPS required, have AOD ensure native HTTPS is available to PHP. Keep certificate verification enabled.
+The page sends an HTTPS preview request to the admin service and serves the file only for a successful preview. No resumable downloads. If interrupted, repeat the download with the unused key. For 403 check key, portal status and AOD security logs. For 409 check shop configuration and Online status. For 503 check cURL, SSL and admin version. For truncated transfers check hosting response limits and timeouts.
+For future versions, upload to a new private version folder and change the version, filenames and byte counts in public_html/download/release.php last. The beta page does not auto-publish new GitHub drafts. To remove, move the download folder out of public_html. Your desktop update service is separate.

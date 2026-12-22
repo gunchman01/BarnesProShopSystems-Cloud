@@ -13,6 +13,7 @@ GRANT SELECT,INSERT,UPDATE,CREATE,ALTER ON barnesps_xframes.* TO 'barnesps_xfram
 GRANT SELECT,INSERT,UPDATE,CREATE,ALTER,REFERENCES ON barnesps_shop01.* TO 'barnesps_shop01'@'localhost';
 SQL
 tmp=$(mktemp -d)
+cp -r downloads "$tmp/"
 cp -r licensing/* "$tmp/"
 cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
@@ -25,7 +26,17 @@ echo '<?php return ["password"=>getenv("barnesps_management"),"seed"=>hash("sha2
 echo '<?php $_SERVER["HTTPS"]="on";if(str_starts_with($_SERVER["REQUEST_URI"],"/shop.php")){require "shop.php";exit;} require str_starts_with($_SERVER["REQUEST_URI"],"/license.php")?"license.php":"index.php";' > router.php
 (cd public_html && exec php -S 127.0.0.1:18992 ../router.php) >log 2>&1 &
 pid=$!
-trap 'kill "$pid"; rm -r "$tmp"' EXIT
+mkdir -p downloads/barnes-private/installers/0.6.0-beta.8
+printf 'demo' > downloads/barnes-private/installers/0.6.0-beta.8/XFrames-Setup.exe
+cd downloads/public_html
+for file in download/*.php;do php -l "$file";done
+sed -i 's/121168415/4/' download/release.php
+sed -i 's|https://admin.barnesproshopsystems.com/license.php|http://127.0.0.1:18992/license.php|' download/verify.php
+echo '<?php $_SERVER["HTTPS"]="on";require __DIR__."/download/index.php";' > router.php
+php -S 127.0.0.1:18993 router.php >../../downloads.log 2>&1 &
+dlpid=$!
+cd ../..
+trap 'kill "$pid" "$dlpid"; rm -r "$tmp"' EXIT
 sleep 1
 python3 - <<'PY'
 import time,subprocess,os,urllib.request as u,urllib.parse as p,re,json,secrets
@@ -121,6 +132,21 @@ assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)
 newcode=re.search('BPS-[0-9A-F]{32}',second('issue',label='Guided PC'))[0]
 client=secrets.token_hex(32)
 def wizard(action='preview',**args):return session(secret=client,action=action,setupCode=newcode,**args)
+def download(expected,key=newcode,platform='windows'):
+ try:
+  r=u.urlopen('http://127.0.0.1:18993/download/',p.urlencode(dict(key=key,platform=platform)).encode(),timeout=8)
+ except u.HTTPError as e:r=e
+ body=r.read()
+ assert r.status==expected and key.encode() not in body,(r.status,expected)
+ if expected==200:assert body==b'demo' and 'XFrames-Setup.exe' in r.headers['Content-Disposition']
+assert b'Choose your computer' in u.urlopen('http://127.0.0.1:18993/download/').read()
+download(404,platform='../other')
+download(404,platform='intel')
+download(400,key='bad-secret')
+download(403,key='BPS-'+secrets.token_hex(16).upper())
+download(200)
+download(200)
+assert session(secret=client)==403
 preview=wizard()
 assert preview['locations']==['Test'] and preview['business']=='shop-2'
 assert session(secret=client)==403
@@ -129,6 +155,8 @@ args=dict(person='Pilot',site=0,staff=newstaff,**{k:preview[k] for k in ['shop',
 assert wizard('enroll',**dict(args,business='xframes'))==409
 for _ in range(2):assert wizard('enroll',**args)['action']=='enroll'
 assert wizard('enroll',**dict(args,staff=secrets.token_hex(32)))==409
+download(403)
+print('Private downloads passed, no activation consumed, used key denied')
 assert shop(newstaff,device=client)['business_id']=='shop-2'
 assert shop(newstaff,device=token)==403
 assert session(secret=client,action='feedback',kind='Idea',message='<test>')['action']=='feedback'
