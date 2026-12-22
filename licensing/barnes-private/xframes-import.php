@@ -79,17 +79,24 @@ function xfRead():array{
  return [hash('sha256',$raw),$data];
 }
 function xfPlan(PDO $c,array $data,bool $write):array{
- $prior=$owners=$seen=$serials=$issues=$sample=$ids=[];
+ $warnings=$reasons=$native=$nativeSerial=$prior=$owners=$seen=$serials=$issues=$sample=$ids=[];
  $counts=['Bowlers'=>0,'Balls'=>0,'Drill sheets'=>0,'Already imported'=>0];
  $keys=fn($n,$e,$p)=>array_filter([strtolower(trim($n)),strtolower(trim($e)),preg_replace('/\D/','',(string)$p)],fn($v)=>$v!=='');
  foreach($c->query('SELECT id,source_id,full_name,email,phone,deleted_utc FROM customers') as $r){
   if($r['source_id'])$prior[$r['source_id']]=$r['deleted_utc']?false:$r['id'];
-  foreach($keys($r['full_name'],$r['email']??'',$r['phone']) as $k=>$v)$seen[$k][$v]=true;
+  foreach($keys($r['full_name'],$r['email']??'',$r['phone']) as $k=>$v){
+   if(str_starts_with($r['source_id']??'','xframes:'))$seen[$k][$v]=$r['source_id'];
+   else $native[$k][$v]=true;
+  }
  }
  $old=[];
  foreach($c->query('SELECT source_id,serial_number FROM balls') as $r){
   if($r['source_id'])$old[$r['source_id']]=true;
-  if($r['serial_number'])$serials[strtolower(trim($r['serial_number']))]=true;
+  $key=strtolower(trim($r['serial_number']??''));
+  if($key!==''){
+   if(str_starts_with($r['source_id']??'','xframes:'))$serials[$key]=$r['source_id'];
+   else $nativeSerial[$key]=true;
+  }
  }
  $sql=['customer'=>'customers(id,source_id,full_name,email,phone,notes) VALUES(?,?,?,?,?,?)',
  'ball'=>'balls(id,source_id,customer_id,model_name,serial_number,weight_label,notes) VALUES(?,?,?,?,?,?,?)',
@@ -117,9 +124,15 @@ function xfPlan(PDO $c,array $data,bool $write):array{
     $email=xfText($r['email']??'',254);$phone=xfText($r['phone']??'',48);
     if($name==='')throw new ImportIssue('Missing name');
     $matches=$keys($name,$email,$phone);
-    foreach($matches as $k=>$v)if(isset($seen[$k][$v]))throw new ImportIssue('Possible duplicate '.['name','email','phone'][$k]);
+    $shared=[];
+    foreach($matches as $k=>$v){
+     $field=['name','email','phone'][$k];
+     if(isset($native[$k][$v]))throw new ImportIssue("Existing desktop customer shares $field");
+     if(isset($seen[$k][$v]))$shared[]=$field.' with '.$seen[$k][$v];
+    }
     $add('customer',$id,$src,$name,$email,$phone,xfText($r['notes']??'',60000));
-    foreach($matches as $k=>$v)$seen[$k][$v]=true;
+    if($shared)$warnings[]="Customer $src shares ".implode(', ',$shared);
+    foreach($matches as $k=>$v)$seen[$k][$v]??=$src;
     $owners[$src]=$id;$counts['Bowlers']++;
     if($counts['Bowlers']<=4)$sample[]=$name;
    }else{
@@ -130,10 +143,11 @@ function xfPlan(PDO $c,array $data,bool $write):array{
     if($model==='')throw new ImportIssue('Missing ball name');
     $serial=trim(xfText($r['serial_number']??''));
     $key=strtolower($serial);
-    if($key!==''&&isset($serials[$key]))throw new ImportIssue('Possible duplicate serial number');
+    if(isset($nativeSerial[$key]))throw new ImportIssue('Existing desktop ball shares serial number');
     $layouts=xfLayouts($r);
     $add('ball',$id,$src,$parent,$model,$serial,xfText($r['weight']??'',40),xfText($r['notes']??'',60000));
-    if($key!=='')$serials[$key]=true;
+    if(isset($serials[$key]))$warnings[]="Ball $src shares serial with ".$serials[$key];
+    if($key!=='')$serials[$key]??=$src;
     $counts['Balls']++;
     if($counts['Balls']<=4)$sample[]=$model.' · '.implode(' + ',array_keys($layouts));
     foreach($layouts as $h=>$m){
@@ -141,9 +155,13 @@ function xfPlan(PDO $c,array $data,bool $write):array{
      $counts['Drill sheets']++;
     }
    }
-  }catch(ImportIssue $e){$issues[]="$kind #".$r['id'].' · '.$e->getMessage();}
+  }catch(ImportIssue $e){
+   $reason=$kind.' · '.$e->getMessage();
+   $reasons[$reason]=($reasons[$reason]??0)+1;
+   $issues[]="$kind #".$r['id'].' · '.$e->getMessage();}
  }
- return compact('counts','issues','sample');
+ arsort($reasons);
+ return compact('counts','issues','sample','warnings','reasons')+['sourceCounts'=>[count($data['customers']),count($data['balls'])]];
 }
 function xfRun():array{
  global $db;
@@ -194,8 +212,14 @@ $confirm=$result&&!$result['commit']&&$result['ready'];
 <?php if($error):?><p role="alert"><?=e($error)?></p><?php endif?>
 <?php if($result):?>
 <section><h2><?=$result['commit']?'Import complete · backup verified':'Preview · nothing saved'?></h2>
+<p>Website export · <?=$result['sourceCounts'][0]?> customers · <?=$result['sourceCounts'][1]?> balls</p>
 <?php foreach($result['counts'] as $label=>$n):?><p><?=e($label)?> · <?=$n?></p><?php endforeach?>
 <p><?=e(implode(' • ',$result['sample']))?></p>
+<p>Different website IDs stay separate even when contact details or serial numbers match. Matches with existing desktop-only records are held for review.</p>
+<details><summary>Included with warnings · <?=count($result['warnings'])?></summary>
+<?php foreach($result['warnings'] as $warning):?><p><?=e($warning)?></p><?php endforeach?></details>
+<h3>Skipped by reason</h3>
+<?php foreach($result['reasons'] as $reason=>$n):?><p><?=e($reason)?> · <?=$n?></p><?php endforeach?>
 <details><summary>Skipped for review · <?=count($result['issues'])?></summary>
 <?php foreach($result['issues'] as $issue):?><p><?=e($issue)?></p><?php endforeach?></details>
 <?php if($result['commit']):?><p>Sync each XFrames computer and compare drill sheets with the originals before drilling.</p>

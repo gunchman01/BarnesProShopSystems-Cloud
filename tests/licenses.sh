@@ -30,12 +30,14 @@ const magic=Buffer.from('XFT1')
 cipher.setAAD(magic)
 const customers=Array.from({length:1050},(_,i)=>({id:i+1,name:'Test '+i}))
 customers.push({id:2000,name:'First'})
-const ball={id:5,customer_id:1,ball_style:'Sample',dominant_hand:'both',grip_type:'fingertip'}
+customers[0].phone='555-1234'
+customers.push({id:2001,name:'Test 0',phone:'5551234'})
+const ball={id:5,serial_number:'Same',customer_id:1,ball_style:'Sample',dominant_hand:'both',grip_type:'fingertip'}
 for(const side of ['right','left']){
  ball[side+'_finger_count']=1
  ball[side+'_fingers']=JSON.stringify([{name:'Middle',span:'4 1/2',reverse_pitch:'1/4'}])
 }
-const data=Buffer.concat([cipher.update(JSON.stringify({format:1,customers,balls:[ball,{...ball,id:6,customer_id:2000}]})),cipher.final()])
+const data=Buffer.concat([cipher.update(JSON.stringify({format:1,customers,balls:[ball,{...ball,id:6,customer_id:2000},{...ball,id:7,customer_id:2001}]})),cipher.final()])
 require('fs').writeFileSync('sample.xft',Buffer.concat([magic,salt,iv,cipher.getAuthTag(),data]))
 JS
 for f in */*.php;do php -l "$f";done
@@ -156,7 +158,9 @@ def xf(mode='preview',confirm='IMPORT XFRAMES',password='test import only'):
 assert 'Wrong passphrase' in xf(password='bad')
 assert 'Preview again' in xf('commit')
 preview=xf()
-assert 'Bowlers · 1050' in preview and 'Skipped for review · 2' in preview,preview[:800]
+assert 'Included with warnings · 2' in preview and 'phone with xframes:1' in preview
+assert 'Existing desktop customer shares name · 1' in preview
+assert 'Bowlers · 1051' in preview and 'Skipped for review · 2' in preview,preview[:800]
 before=shop(a,'snapshot')
 assert len(before['records'])==1
 assert 'Preview again' in xf('commit','wrong')
@@ -165,7 +169,9 @@ out=xf('commit')
 assert 'Import complete' in out,out[:800]
 assert 'Preview again' in xf('commit')
 snap=shop(a,'snapshot')
-assert len(snap['records'])==1054
+assert len(snap['records'])==1058
+by_source={(r['entity'],r['data']['source_id']):r['data'] for r in snap['records'] if r['data'].get('source_id')}
+assert by_source['ball','xframes:7']['customer_id']==by_source['customer','xframes:2001']['id']!=by_source['customer','xframes:1']['id']
 assert snap['records'][-1]['data']['measurements']['fingers'][0]['values'][2]=='1/4 Reverse'
 assert len(shop(b,'snapshot',device=t2)['records'])==1
 cursor=before['cursor']
@@ -175,12 +181,12 @@ while True:
  total+=len(changes['records'])
  cursor=changes['cursor']
  if not changes['more']:break
-assert total==1053 and cursor==snap['cursor']
+assert total==1057 and cursor==snap['cursor']
 customer=next(r['data'] for r in snap['records'] if r['data'].get('source_id')=='xframes:1')
 assert shop(a,'save',dict(entity='customer',id=customer['id'],base=1,mutation='edit-test',fields=dict(full_name='Edited')))['revision']==2
 assert 'No new eligible records' in xf()
 assert any(r['data'].get('full_name')=='Edited' for r in shop(a,'snapshot')['records'])
-print('XFrames import, 1054 record snapshot, incremental sync and safe replay passed')
+print('XFrames import, 1058 record snapshot, incremental sync and safe replay passed')
 assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)
 newcode=re.search('BPS-[0-9A-F]{32}',second('issue',label='Guided PC'))[0]
 client=secrets.token_hex(32)
