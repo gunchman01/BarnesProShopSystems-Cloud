@@ -21,17 +21,18 @@
 <?php else:?><p class="alert">Installers are being prepared. Please check back soon.</p><?php endif?>
 </form>
 <aside><h2>After downloading</h2><ol>
-<li><strong>Open the installer</strong><p>Windows uses XFrames-Setup.exe. On Mac, drag the app from the DMG to Applications. See security help below before proceeding.</p></li>
+<li><strong>Open the installer</strong><p>If Windows flags an unknown publisher, see <a href="#windows">Unblock the Windows installer</a> first. On Mac, drag the app from the DMG to Applications. See security help below before proceeding.</p></li>
 <li><strong>Confirm your shop</strong><p>Enter your key and check the shop name and location before activating.</p></li>
 <li><strong>Create your sign-in</strong><p>Choose an administrator username and password. Select <em>Activate and sync</em>.</p></li></ol></aside></section>
 <div class="security"><h2>Installer security help</h2>
 <p>This beta may show an unknown publisher or developer warning. Only proceed with a download from <strong>updates.barnesproshopsystems.com</strong> that you’ve verified with Greg.</p>
 <p><strong>Stop if you see a virus, malware, quarantine, damaged file or “will damage your computer” alert.</strong> Leave protections on and contact Greg with the exact warning. If your organization blocks installation, contact IT.</p></div>
-<details><summary>Windows · “Windows protected your PC”</summary>
-<p>Use these steps only for a verified copy with an unrecognized app warning.</p>
-<ol><li>In Downloads, open <strong>XFrames-Setup.exe</strong>.</li>
-<li>In the SmartScreen window, select <strong>More info</strong>. Check that the filename matches.</li>
-<li>If you trust the file and the only issue is an unknown publisher, choose <strong>Run anyway</strong>. If the option is missing, stop and ask for help.</li></ol>
+<details open id="windows"><summary>Windows · Unblock the installer</summary>
+<p>Only follow these steps after verifying the file with Greg and confirming the warning is about an unknown publisher.</p>
+<ol><li>Open <strong>File Explorer → Downloads</strong>. Right-click <strong>XFrames-Setup.exe</strong> and select <strong>Properties</strong>.</li>
+<li>On the <strong>General</strong> tab, look near the bottom under <strong>Security</strong> and check <strong>Unblock</strong>.</li>
+<li>Click <strong>Apply</strong>, then <strong>OK</strong>. Double-click <strong>XFrames-Setup.exe</strong> to start setup.</li></ol>
+<p>If Unblock is missing and Windows still blocks the file, contact Greg or your IT team. Do not disable antivirus protection.</p>
 <p><a href="https://support.microsoft.com/en-us/windows/security/windows-security/protection-history-in-the-windows-security-app">Review Windows Security alerts ↗</a></p></details>
 <details><summary>Mac · Developer cannot be verified</summary>
 <p>Use these steps only for a verified copy with a developer or notarization warning.</p>
