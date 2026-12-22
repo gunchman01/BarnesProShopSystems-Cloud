@@ -21,10 +21,25 @@
 <?php else:?><p class="alert">Installers are being prepared. Please check back soon.</p><?php endif?>
 </form>
 <aside><h2>After downloading</h2><ol>
-<li><strong>Open the installer</strong><p>On Windows, run XFrames-Setup.exe. On Mac, open the DMG and drag the app to Applications.</p></li>
+<li><strong>Open the installer</strong><p>Windows uses XFrames-Setup.exe. On Mac, drag the app from the DMG to Applications. See security help below before proceeding.</p></li>
 <li><strong>Confirm your shop</strong><p>Enter your key and check the shop name and location before activating.</p></li>
 <li><strong>Create your sign-in</strong><p>Choose an administrator username and password. Select <em>Activate and sync</em>.</p></li></ol></aside></section>
+<div class="security"><h2>Installer security help</h2>
+<p>This beta may show an unknown publisher or developer warning. Only proceed with a download from <strong>updates.barnesproshopsystems.com</strong> that you’ve verified with Greg.</p>
+<p><strong>Stop if you see a virus, malware, quarantine, damaged file or “will damage your computer” alert.</strong> Leave protections on and contact Greg with the exact warning. If your organization blocks installation, contact IT.</p></div>
+<details><summary>Windows · “Windows protected your PC”</summary>
+<p>Use these steps only for a verified copy with an unrecognized app warning.</p>
+<ol><li>In Downloads, open <strong>XFrames-Setup.exe</strong>.</li>
+<li>In the SmartScreen window, select <strong>More info</strong>. Check that the filename matches.</li>
+<li>If you trust the file and the only issue is an unknown publisher, choose <strong>Run anyway</strong>. If the option is missing, stop and ask for help.</li></ol>
+<p><a href="https://support.microsoft.com/en-us/windows/security/windows-security/protection-history-in-the-windows-security-app">Review Windows Security alerts ↗</a></p></details>
+<details><summary>Mac · Developer cannot be verified</summary>
+<p>Use these steps only for a verified copy with a developer or notarization warning.</p>
+<ol><li>Open the downloaded DMG, drag the app into <strong>Applications</strong> and try opening it there once. Dismiss the developer warning.</li>
+<li>Open the Apple menu → <strong>System Settings → Privacy &amp; Security</strong>. Scroll to Security and find the message for the app you just opened.</li>
+<li>Select <strong>Open Anyway</strong>, confirm the prompt and authenticate on your Mac if asked. If this option is unavailable, stop and ask for help.</li></ol>
+<p><a href="https://support.apple.com/en-us/102445">Read Apple’s guide to safely opening apps ↗</a></p></details>
 <details><summary>Which Mac installer do I need?</summary><p>Open the Apple menu and choose About This Mac. Choose Apple silicon for an Apple M-series chip or Intel for an Intel processor.</p></details>
-<details><summary>Already activated or seeing a security warning?</summary><p>For an existing installation, use Admin → Software updates. For a reinstall or a security warning, contact Greg before proceeding. Never email your key or password.</p></details>
+<details><summary>Already activated?</summary><p>For an existing installation, use Admin → Software updates. For a reinstall, contact Greg before proceeding. Never email your key or password.</p></details>
 <footer><span>Beta testing · Use fictional customer records only</span><a href="mailto:gbarnes@barnesproshopsystems.com">Contact Greg ↗</a></footer>
 </main></body></html>
