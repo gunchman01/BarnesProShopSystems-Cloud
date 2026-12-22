@@ -206,14 +206,17 @@ assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)
 newcode=re.search('BPS-[0-9A-F]{32}',second('issue',label='Guided PC'))[0]
 client=secrets.token_hex(32)
 def wizard(action='preview',**args):return session(secret=client,action=action,setupCode=newcode,**args)
-def download(expected,key=newcode,platform='windows'):
+def download(expected,key=newcode,platform='windows',origin='https://updates.barnesproshopsystems.com'):
  try:
-  r=u.urlopen('http://127.0.0.1:18993/download/',p.urlencode(dict(key=key,platform=platform)).encode(),timeout=8)
+  r=u.urlopen(u.Request('http://127.0.0.1:18993/download/',p.urlencode(dict(key=key,platform=platform)).encode(),{'Origin':origin}),timeout=8)
  except u.HTTPError as e:r=e
  body=r.read()
  assert r.status==expected and key.encode() not in body,(r.status,expected)
  if expected==200:assert body==b'demo' and 'XFrames-Setup.exe' in r.headers['Content-Disposition']
 assert b'Choose your computer' in u.urlopen('http://127.0.0.1:18993/download/').read()
+assert u.urlopen('http://127.0.0.1:18993/download/').headers['Referrer-Policy']=='same-origin'
+download(403,origin='https://unrelated.invalid')
+download(403,origin='null')
 download(404,platform='../other')
 download(404,platform='intel')
 download(400,key='bad-secret')

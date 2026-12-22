@@ -5,7 +5,7 @@ header("Cache-Control: private, no-store, max-age=0");
 header("X-LiteSpeed-Cache-Control: no-cache");
 header("Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 header('X-Content-Type-Options: nosniff');
-header('Referrer-Policy: no-referrer');
+header('Referrer-Policy: same-origin');
 header('X-Robots-Tag: noindex, nofollow');
 if(!in_array($_SERVER['HTTPS']??'',['on','1'],true)){
  http_response_code(403);
@@ -30,7 +30,7 @@ if($method==='POST'){
  $id=$_POST['platform']??null;
  $code=is_string($input)?strtoupper(trim($input)):'';
  if(isset($_SERVER['HTTP_ORIGIN'])&&$_SERVER['HTTP_ORIGIN']!=='https://updates.barnesproshopsystems.com'){
-  http_response_code(403);exit('Open the original download page.');
+  http_response_code(403);exit('Open https://updates.barnesproshopsystems.com/download/ directly in your browser, refresh the page and retry.');
  }
  if(!is_string($id)||!isset($available[$id])){
   http_response_code(404);
