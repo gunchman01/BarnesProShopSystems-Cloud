@@ -1,18 +1,94 @@
-name: Review Actions storage
+name: Clean up Actions history
 on:
   push:
     branches: [maintenance/actions-retention]
+  schedule:
+    - cron: '42 8 * * *'
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Preview only
+        type: boolean
+        default: true
 permissions:
-  actions: read
+  actions: write
+concurrency:
+  group: actions-cleanup
+  cancel-in-progress: false
 jobs:
-  preview:
+  cleanup:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - env:
+      - name: Review and clean workflow runs
+        env:
           GH_TOKEN: ${{ github.token }}
+          PREVIEW: 'true'
         run: |
-          set -eo pipefail
-          root="repos/$GITHUB_REPOSITORY/actions"
-          gh api "$root/workflows" --jq '.workflows[].path'
-          gh api --paginate "$root/artifacts?per_page=100" --jq '.artifacts[]|select(.expired==false)|.name' | sort | uniq -c | head -30
-          gh api --paginate "$root/runs?per_page=100" --jq '.workflow_runs[]|select(.status=="completed")|[.path,.conclusion, .id, .updated_at]|@tsv' | awk '{k=$1" "$2; n[k]++;if(n[k]>2 || $2!="success"){if($2=="success" && $4<"'$(date -u -d '14 days ago' +%FT%TZ)'" || $2=="failure" && $4<"'$(date -u -d '7 days ago' +%FT%TZ)'") a[k]++}}END{for(k in n)print k,n[k],"eligible",a[k]+0}'
+          python3 - <<'PY'
+          import time, json, subprocess, datetime as dt, os
+          root='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'
+          dry=os.environ['PREVIEW']=='true'
+          now=dt.datetime.now(dt.timezone.utc)
+          def age(item):
+              return (now-dt.datetime.fromisoformat(item['created_at'])).days
+          def api(path,delete=False):
+              args=['gh','api',root+path]
+              if delete:
+                  time.sleep(1)
+                  subprocess.run(args+['-X','DELETE'],check=True)
+              else:
+                  return json.loads(subprocess.check_output(args))
+          def pages(path,key):
+              result=[]
+              for n in range(1,101):
+                  page=api(path+'?per_page=100&page='+str(n))[key]
+                  result.extend(page)
+                  if len(page)<100:return result
+              raise RuntimeError('Incomplete inventory')
+          paths=[".github/workflows/database.yml",".github/workflows/actions-cleanup.yml"]
+          runs=[r for r in pages('runs','workflow_runs') if r['path'] in paths]
+          assets={}
+          names={'windows-x64','macos-arm64','macos-x64'}
+          for a in pages('artifacts','artifacts'):
+              if not a['expired'] and a.get('workflow_run'):
+                  assets.setdefault(a['workflow_run']['id'],[]).append(a)
+          runs.sort(key=lambda r:r['id'],reverse=True)
+          keep=set()
+          for path in paths:
+              good=[r['id'] for r in runs if r['path']==path and r['conclusion']=='success']
+              keep.update(good[:2])
+              keep.update([i for i in good if any(a['name'] in names for a in assets.get(i,[]))][:2])
+          plan=[]
+          for r in runs:
+              i=r['id']
+              if i in keep or r['status']!='completed' or r['id']==int(os.environ['GITHUB_RUN_ID']):continue
+              group=assets.get(i,[])
+              old=[a for a in group if age(a)>=3 and a['name'] in names]
+              limit={'success':14,'failure':7}.get(r['conclusion'])
+              remove=limit and age(r)>=limit and len(group)==len(old) and age(dict(created_at=r['updated_at']))>=limit
+              if old or remove:plan.append((i,old,remove,r['run_attempt']))
+          assert len(plan)<=0 and not any(x[1] for x in plan)
+          def log(msg):
+              print(msg,flush=True)
+              with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:print(msg+'\n',file=f)
+          log(('Preview' if dry else 'Cleanup')+' | Protected runs '+str(sorted(keep)))
+          count=size=removed=0
+          for i,old,remove,attempt in plan:
+              if not dry:
+                  current=api('runs/'+str(i))
+                  if current['status']!='completed' or current['run_attempt']!=attempt:continue
+              log(f'Run {i} | {len(old)} build files | {sum(a["size_in_bytes"] for a in old)/1048576:.1f} MiB | history '+('delete' if remove else 'keep'))
+              for a in old:
+                  if not dry:api('artifacts/'+str(a['id']),True)
+                  count+=1
+                  size+=a['size_in_bytes']
+              if remove:
+                  if not dry:
+                      if pages(f'runs/{i}/artifacts','artifacts'):continue
+                      latest=api('runs/'+str(i))
+                      if latest['status']!='completed' or latest['run_attempt']!=attempt:continue
+                      api('runs/'+str(i),True)
+                  removed+=1
+          log(f'Total: {count} artifacts, {size/1048576:.1f} MiB, {removed} history entries')
+          PY
