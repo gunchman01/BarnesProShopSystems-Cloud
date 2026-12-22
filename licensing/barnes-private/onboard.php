@@ -64,9 +64,11 @@ function onboard(array $s,string $op):void{
  $loc=$_POST['location_id']??'';
  $name=trim($_POST['employee']??'');
  if(!$name||strlen($name)>100||!query('SELECT id FROM pilot_devices WHERE shop=? AND id=? AND revoked=0 AND token_hash IS NOT NULL FOR UPDATE',$id,$device)->fetchColumn()||!query('SELECT id FROM locations WHERE business_id=? AND id=? AND enabled=1',$biz,$loc)->fetchColumn())problem('Select an activated computer, location and staff member.');
- $staff=bin2hex(random_bytes(16));
+ $old=query('SELECT * FROM cloud_access WHERE device=? FOR UPDATE',$device)->fetch();
+ $renew=$old&&$old['staff_name']===$name&&$old['location_id']===$loc&&$old['business_id']===$biz;
+ $staff=$renew?$old['staff_id']:bin2hex(random_bytes(16));
  $secret=bin2hex(random_bytes(32));
- $c->prepare('INSERT INTO shop_employees VALUES(?,?,?,UTC_TIMESTAMP())')->execute([$staff,$name,$device]);
+ if(!$renew)$c->prepare('INSERT INTO shop_employees VALUES(?,?,?,UTC_TIMESTAMP())')->execute([$staff,$name,$device]);
  query('INSERT INTO cloud_access VALUES(?,?,?,?,?,?,UTC_TIMESTAMP()+INTERVAL 30 DAY) ON DUPLICATE KEY UPDATE location_id=?,staff_id=?,staff_name=?,staff_hash=?,expires=UTC_TIMESTAMP()+INTERVAL 30 DAY',$device,$biz,$loc,$staff,$name,hash('sha256',$secret,true),$loc,$staff,$name,hash('sha256',$secret,true));
  audit($id,'Assigned cloud access · computer '.$device.' · '.$loc);
  $_SESSION['cloud_secret']=$secret;

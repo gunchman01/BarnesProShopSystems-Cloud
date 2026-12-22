@@ -21,7 +21,7 @@ set_exception_handler(static function(Throwable $e): void {
 if(!in_array($_SERVER['HTTPS']??'',['1','on'],true))reply(403,['error'=>'https_required']);
 $route=$_GET['resource']??'';
 $write=in_array($route,['save','stock'],true);
-if(!in_array($route,['session','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor']))reply(400,['error'=>'bad_request']);
+if(!in_array($route,['session','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
 if($_SERVER['REQUEST_METHOD']!==($write?'POST':'GET'))reply(405,['error'=>'method']);
 $device=$_SERVER['HTTP_X_BPS_DEVICE']??'';
 $staff=$_SERVER['HTTP_X_BPS_STAFF']??'';
@@ -44,6 +44,7 @@ WHERE d.revoked=0 AND d.token_hash=? AND a.staff_hash=?
 SQL,[hash('sha256',$device,true),hash('sha256',$staff,true)]);
 if(count($context)!==1)reply(403,['error'=>'access_denied']);
 $user=&$context[0];
+$user["environment"]="production";
 $db=tenant($user['database_key']);
 unset($user['database_key']);
 $user['device_id']=(string)$user['device_id'];

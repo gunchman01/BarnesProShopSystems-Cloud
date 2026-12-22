@@ -78,7 +78,7 @@ assert session(code)['state']=='active'
 assert session(code,secrets.token_hex(32))==403
 def shop(staff,resource='session',payload=None,device=token):
  headers={'X-BPS-Device':device,'X-BPS-Staff':staff,'Content-Type':'application/json'}
- try:return json.load(u.urlopen(u.Request(url+'shop.php?resource='+resource,None if payload is None else json.dumps(payload).encode(),headers)))
+ try:return json.load(u.urlopen(u.Request(url+'shop.php?resource='+resource+'&id=cachebuster',None if payload is None else json.dumps(payload).encode(),headers)))
  except u.HTTPError as e:return e.code
 def enroll(shop_id,dbkey,pc,location):
  def action(op,**kw):return portal(dict(csrf=csrf(page),op=op,id=shop_id,**kw))
@@ -88,6 +88,10 @@ def enroll(shop_id,dbkey,pc,location):
  return re.search(r'readonly value="([0-9a-f]{64})"',assigned)[1]
 a=enroll(1,'barnesps_xframes',1,'sheridan')
 assert shop(a)['business_id']=='xframes'
+worker=shop(a)['staff_id']
+renewed=re.search(r'readonly value="([0-9a-f]{64})"',post('assignCloud',computer=1,employee='Test Staff',location_id='sheridan'))[1]
+assert shop(a)==403 and shop(renewed)['staff_id']==worker
+a=renewed
 assert shop(a,'stock',[['TEST',2]])['peer']==None
 assert 'Second Shop' in portal(dict(csrf=csrf(page),op='create',name='Second Shop'))
 def second(op,**kw):return portal(dict(csrf=csrf(page),op=op,id=2,**kw))
