@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/barnes-private/portal.php';
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+header("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 $onboard=is_readable(dirname(__DIR__).'/barnes-private/shops.php');
 if($onboard)require dirname(__DIR__).'/barnes-private/onboard.php';
 $backups=$onboard&&is_readable(dirname(__DIR__).'/barnes-private/backups.php');
@@ -159,7 +159,7 @@ $notice=$_SESSION['notice']??'';$key=$_SESSION['code']??'';
 unset($_SESSION['notice'],$_SESSION['code']);
 ?>
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Barnes • License administration</title><link rel="stylesheet" href="portal.css?v=summary1"><script defer src="plans.js?v=summary1"></script>
+<title>Barnes • License administration</title><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1"><link rel="stylesheet" href="portal.css?v=summary1"><script defer src="plans.js?v=summary1"></script>
 <main><header><strong>BARNES <span>PROSHOP SYSTEMS</span></strong><small>PRIVATE BETA</small></header>
 <?php if($notice):?><aside><?=e($notice)?><?php if($key&&isset($_SESSION['owner'])):?><input readonly value="<?=e($key)?>"><?php endif?></aside><?php endif?>
 <?php if(!isset($_SESSION['owner'])):?>

@@ -208,7 +208,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 $confirm=$result&&!$result['commit']&&$result['ready'];
 ?>
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>XFrames bowler import</title><link rel="stylesheet" href="portal.css">
+<title>XFrames bowler import</title><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1"><link rel="stylesheet" href="portal.css">
 <main><a href="./">Back to administration</a><h1>XFrames bowler import</h1>
 <p>Shared by Sheridan Lanes and Broken Arrow Lanes. Only import an export from the original XFrames website. Existing records stay unchanged. Plug jobs are excluded.</p>
 <?php if($error):?><p role="alert"><?=e($error)?></p><?php endif?>
