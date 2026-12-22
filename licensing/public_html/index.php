@@ -6,6 +6,7 @@ $onboard=is_readable(dirname(__DIR__).'/barnes-private/shops.php');
 if($onboard)require dirname(__DIR__).'/barnes-private/onboard.php';
 $backups=$onboard&&is_readable(dirname(__DIR__).'/barnes-private/backups.php');
 if($backups)require dirname(__DIR__).'/barnes-private/backups.php';
+require dirname(__DIR__).'/barnes-private/lifecycle.php';
 $today=gmdate('Y-m-d');
 $packages=['custom'=>['Custom',[],'',''],'core'=>['Core',[0,0,0],'24.99','249.99'],'professional'=>['Professional',[1,1,0],'44.99','449.99'],'complete'=>['Complete',[1,1,1],'59.99','599.99']];
 $cycles=['manual'=>'Manual / existing','trial'=>'30-day trial','monthly'=>'Monthly','annual'=>'Annual','founding'=>'Founding monthly'];
@@ -76,8 +77,16 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }else{
   $s=query('SELECT * FROM pilot_shops WHERE id=? FOR UPDATE',$id)->fetch();
   if(!$s)problem('Shop unavailable.');
+  try{
+   if(in_array($op,['archiveShop','restoreShop','deleteShop'],true))changeShop($s,$op);
+   if(query('SELECT shop FROM pilot_archive WHERE shop=? FOR UPDATE',$id)->fetchColumn())problem('Restore this archived shop before editing.');
+  }catch(Throwable $error){
+   error_log('Shop lifecycle failed for '.$id.' code '.$error->getCode());
+   problem('No changes saved. Check the archive migration, management permissions and linked records.');
+  }
   $used=(int)query('SELECT COUNT(*) FROM pilot_devices WHERE shop=? AND revoked=0 AND (token_hash IS NOT NULL OR issued>=UTC_TIMESTAMP()-INTERVAL 48 HOUR)',$id)->fetchColumn();
   if($onboard&&in_array($op,['provision','enableCloud','pauseCloud','assignCloud'],true)){
+   if($op==='provision'&&query('SELECT shop FROM pilot_archive WHERE database_key=?',$_POST['database_key']??'')->fetchColumn())problem('Database reserved for a prior shop.');
    onboard($s,$op);
   }elseif($op==='save'){
    $seats=(int)($_POST['seats']??0);
@@ -106,6 +115,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
       if(!isset($_POST['confirm_founder']))problem('Confirm the permanent founding slot first.');
       if(!query('SELECT id FROM pilot_plan_lock WHERE id=1 FOR UPDATE')->fetchColumn())problem('Check the plans migration.');
       $number=1+(int)query('SELECT founder_number FROM pilot_plans WHERE founder_number IS NOT NULL ORDER BY founder_number DESC LIMIT 1 FOR UPDATE')->fetchColumn();
+      $number=max($number,1+(int)query('SELECT founder_number FROM pilot_archive WHERE founder_number IS NOT NULL ORDER BY founder_number DESC LIMIT 1 FOR UPDATE')->fetchColumn());
       if($number>25)problem('All 25 founding slots have been assigned.');
       $lock=query('SELECT DATE_SUB(DATE_ADD(UTC_DATE(),INTERVAL 3 YEAR),INTERVAL 1 DAY)')->fetchColumn();
      }
@@ -143,14 +153,14 @@ unset($_SESSION['notice'],$_SESSION['code']);
 <?php if(!isset($_SESSION['owner'])):?>
 <section class="login"><h1>Owner sign in</h1><small>Session check 2</small><?php form('login')?><label>Administrator key<input type="password" name="key" autocomplete="current-password" required></label><button>Sign in</button></form></section>
 <?php else:
-$shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.founder_end FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id ORDER BY s.name')->fetchAll();
-$count=query('SELECT COUNT(*) FROM pilot_devices WHERE revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
+$shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.founder_end FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN pilot_archive ar ON ar.shop=s.id WHERE ar.shop IS NULL ORDER BY s.name')->fetchAll();
+$count=query('SELECT COUNT(*) FROM pilot_devices d LEFT JOIN pilot_archive ar ON ar.shop=d.shop WHERE ar.shop IS NULL AND d.revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
 ?>
 <?php if(isset($_SESSION['cloud_secret'])):?><aside>Copy this private staff token now. Active workstations renew automatically. Inactive tokens expire within 30 days.<input readonly value="<?=e($_SESSION['cloud_secret'])?>"></aside><?php unset($_SESSION['cloud_secret']);endif?>
 <header><h1>Shop licenses</h1><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <p><?=count($shops)?> shops &nbsp; / &nbsp; <?=count(array_filter($shops,'active'))?> active licenses &nbsp; / &nbsp; <?=e($count)?> registered computers</p>
-<p><?= (int)query('SELECT COUNT(*) FROM pilot_plans WHERE founder_number IS NOT NULL')->fetchColumn()?> / 25 founding slots assigned · USD · Payments and renewals are recorded manually.</p>
-<?php $feedback=query("SELECT a.occurred,s.name,a.event FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop WHERE a.event LIKE 'Feedback #%' ORDER BY a.id DESC LIMIT 50")->fetchAll();?>
+<p><?= (int)query('SELECT (SELECT COUNT(*) FROM pilot_plans WHERE founder_number IS NOT NULL)+(SELECT COUNT(*) FROM pilot_archive WHERE founder_number IS NOT NULL)')->fetchColumn()?> / 25 founding slots assigned · USD · Payments and renewals are recorded manually.</p>
+<?php $feedback=query("SELECT a.occurred,s.name,a.event FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop LEFT JOIN pilot_archive ar ON ar.shop=s.id WHERE ar.shop IS NULL AND a.event LIKE 'Feedback #%' ORDER BY a.id DESC LIMIT 50")->fetchAll();?>
 <details><summary>Beta feedback · Latest <?=count($feedback)?></summary>
 <?php foreach($feedback as $note):?><article><strong><?=e($note['name'])?></strong> · <?=e($note['occurred'])?> UTC<p><?=e($note['event'])?></p></article><?php endforeach?>
 </details>
@@ -195,6 +205,7 @@ if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC
 <article><div><?=e($d['label'])?> · <?=e($d['revoked']?'Revoked':($d['last_seen']?'v'.$d['version']:($d['fresh']?'Awaiting activation':'Key expired')))?>
 <small><?=e($d['last_seen']?'Last check '.$d['last_seen'].' UTC':'Issued '.$d['issued'].' UTC')?></small></div>
 <?php if(!$d['revoked']):form('revoke',$id)?><input type="hidden" name="device" value="<?=$d['id']?>"><label><input type="checkbox" required> Confirm</label><button class="quiet">Revoke</button></form><?php endif?></article><?php endforeach?>
-</details></section><?php endforeach?>
-<details><summary>Recent activity · UTC</summary><?php foreach(query('SELECT a.*,s.name FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop ORDER BY a.id DESC LIMIT 50') as $a):?><p><?=e($a['occurred'].' · '.$a['name'].' · '.$a['event'])?></p><?php endforeach?></details>
+</details><?php archiveButton($s);?></section><?php endforeach?>
+<?php archiveList();?>
+<details><summary>Recent activity · UTC</summary><?php foreach(query('SELECT a.*,s.name FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop LEFT JOIN pilot_archive ar ON ar.shop=s.id WHERE ar.shop IS NULL ORDER BY a.id DESC LIMIT 50') as $a):?><p><?=e($a['occurred'].' · '.$a['name'].' · '.$a['event'])?></p><?php endforeach?></details>
 <?php endif?></main></html>

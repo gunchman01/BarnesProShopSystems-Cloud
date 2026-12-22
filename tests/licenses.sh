@@ -3,8 +3,10 @@ set -euo pipefail
 MYSQL_PWD=root mysql -uroot < licensing/license.sql
 MYSQL_PWD=root mysql -uroot < licensing/plans.sql
 MYSQL_PWD=root mysql -uroot < licensing/plans.sql
-MYSQL_PWD=root mysql -uroot -e "GRANT SELECT,INSERT,UPDATE ON barnesps_management.* TO 'barnesps_management'@'localhost'"
+MYSQL_PWD=root mysql -uroot -e "GRANT SELECT,INSERT,UPDATE,DELETE ON barnesps_management.* TO 'barnesps_management'@'localhost'"
 MYSQL_PWD=root mysql -uroot < production/management.sql
+MYSQL_PWD=root mysql -uroot < licensing/lifecycle.sql
+MYSQL_PWD=root mysql -uroot < licensing/lifecycle.sql
 export shop01=$(openssl rand -hex 32)
 MYSQL_PWD=root mysql -uroot <<SQL
 CREATE DATABASE barnesps_shop01;
@@ -162,10 +164,49 @@ assert shop(newstaff,device=token)==403
 assert session(secret=client,action='feedback',kind='Idea',message='<test>')['action']=='feedback'
 assert '&lt;test&gt;' in portal()
 assert session(secret=client,action='feedback',kind='Idea',message='z'*191)==400
+def archive():
+ html=second('archiveShop',archive_name='Second Shop',confirm_archive=1)
+ assert 'Archived shops (1)' in html and 'id="shop-2"' not in html
+ return re.search('name="receipt" value="([a-f0-9]+)"',html)[1]
+assert 'Check the shop' in second('archiveShop',archive_name='Wrong',confirm_archive=1)
+assert 'Archive changed' in second('deleteShop',confirm_delete=1,exact_name='Second Shop')
+ticket=archive()
+assert shop(b,device=t2)==403 and session(secret=t2)['state']=='suspended'
+assert 'Restore this archived' in second('save',enabled=1,seats=2)
+assert 'Restore this archived' in second('enableCloud')
+assert 'Restored Second Shop' in second('restoreShop',receipt=ticket)
+assert session(secret=t2)['state']=='suspended'
+assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)
+assert shop(b,device=t2)==403
+assert 'Changes saved' in second('enableCloud')
+assert shop(b,device=t2)['business_id']=='shop-2'
 assert 'Changes saved' in second('pauseCloud')
 assert wizard()==409
 assert shop(b,device=t2)==403
 assert shop(a)['business_id']=='xframes'
+newticket=archive()
+def delete(name='Second Shop',receipt=newticket):
+ return second('deleteShop',exact_name=name,confirm_delete=1,receipt=receipt)
+assert 'Archive changed' in delete(receipt=ticket)
+assert 'Type the exact' in delete('second shop')
+assert 'Type the exact' in second('deleteShop',exact_name='Second Shop',receipt=newticket)
+def reg(sql):
+ return subprocess.check_output(['mysql','-N','-uroot','barnesps_management','-e',sql],env=dict(os.environ,MYSQL_PWD='root')).decode().strip()
+reg('CREATE TABLE deletion_blocker (shop INT UNSIGNED PRIMARY KEY, FOREIGN KEY(shop) REFERENCES pilot_shops(id)); INSERT INTO deletion_blocker VALUES(2)')
+assert 'No changes saved' in delete()
+assert session(secret=t2)['state']=='suspended'
+assert reg('SELECT COUNT(*) FROM cloud_access WHERE business_id="shop-2"')=='2'
+reg('DROP TABLE deletion_blocker')
+assert 'Deleted registration for Second Shop' in delete()
+assert session(secret=t2)==403 and shop(b,device=t2)==403
+assert reg('SELECT COUNT(*) FROM barnesps_shop01.customers')=='1'
+assert reg('SELECT COUNT(*) FROM pilot_shops WHERE id=2')=='0'
+assert reg('SELECT COUNT(*) FROM cloud_access WHERE business_id="shop-2"')=='0'
+assert reg('SELECT COUNT(*) FROM pilot_devices WHERE shop=2')=='0'
+assert shop(a)['business_id']=='xframes'
+assert 'Third shop' in portal(dict(csrf=csrf(page),op='create',name='Third shop'))
+assert 'Database reserved' in portal(dict(csrf=csrf(page),op='provision',id=3,database_key='barnesps_shop01',confirm_setup=1,location='Test'))
+print('Archive, restore, stale forms, rollback, deletion, isolation and database reservation passed')
 print('Provisioning, stock permissions, staff/device binding, tenant routing, offline replay and pause passed')
 from datetime import datetime,timezone,timedelta
 today=datetime.now(timezone.utc).date()

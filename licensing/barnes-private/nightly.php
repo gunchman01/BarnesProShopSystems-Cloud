@@ -13,6 +13,7 @@ $cfg=require __DIR__.'/license-config.php';
 $db=new PDO('mysql:host=localhost;dbname=barnesps_management;charset=utf8mb4','barnesps_management',$cfg['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
 $rows=$db->query('SELECT c.shop,c.business_id,b.database_key FROM cloud_shops c JOIN businesses b ON b.id=c.business_id')->fetchAll(PDO::FETCH_ASSOC);
 if($op==='restore'){
+ $rows=array_merge($rows,$db->query('SELECT shop,business_id,database_key FROM pilot_archive WHERE deleted_utc IS NOT NULL AND database_key IS NOT NULL')->fetchAll(PDO::FETCH_ASSOC));
  foreach($rows as $r)if((string)$r['shop']===($argv[2]??'')){
   $dir=vault((int)$r['shop']);
   $lock=lockVault($dir);

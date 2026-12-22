@@ -2,7 +2,7 @@
 <details><summary>Shop database · <?=$link?($link['online']?'Online':'Paused'):'Unassigned'?></summary>
 <?php if(!$link):form('provision',$id)?>
 <label>Dedicated database<select required name="database_key"><option value="">Choose database</option>
-<?php foreach(array_keys(shopPool()) as $key):if(($key==='barnesps_xframes')!==($s['name']==='XFrames'))continue;?>
+<?php foreach(array_keys(shopPool()) as $key):if(query('SELECT shop FROM pilot_archive WHERE database_key=?',$key)->fetchColumn())continue;if(($key==='barnesps_xframes')!==($s['name']==='XFrames'))continue;?>
 <option><?=e($key)?></option><?php endforeach?></select></label>
 <?php if($s['name']!=='XFrames'):?><label>First location<input name="location" maxlength="140" required></label><?php endif?>
 <label><input required type="checkbox" name="confirm_setup"> I verified this database belongs to this shop and backed it up.</label>
