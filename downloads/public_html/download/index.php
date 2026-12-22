@@ -16,7 +16,8 @@ require __DIR__.'/verify.php';
 $directory=dirname(__DIR__,2).'/barnes-private/installers/'.$version;
 $available=[];
 foreach($builds as $id=>[$name,$size]){
- $file=$directory.'/'.$name;
+ $folder=isset($priorVersions[$id])?dirname($directory).'/'.$priorVersions[$id]:$directory;
+ $file=$folder.'/'.$name;
  if(!is_link($file)&&is_file($file)&&is_readable($file)&&filesize($file)===$size)$available[$id]=$file;
 }
 $method=$_SERVER['REQUEST_METHOD']??'GET';

@@ -52,6 +52,8 @@ mkdir -p downloads/barnes-private/installers/0.6.0-beta.9
 printf 'demo' > downloads/barnes-private/installers/0.6.0-beta.9/XFrames-Setup.exe
 cd downloads/public_html
 for file in download/*.php;do php -l "$file";done
+cmp download/release.php ../../barnes-private/desktop-release.php
+php -r '$r=require "download/release.php"; if($r["version"]!=="0.6.0-beta.9"||isset($r["builds"]["apple"])||count($r["builds"])!==2)exit(1);'
 cat > download/release.php <<'PHP'
 <?php
 $version='0.6.0-beta.9';

@@ -78,11 +78,11 @@ if($link){
 </dl>
 <small>Activity includes record changes, imports and stock reports. Desktop sync completion is not tracked.</small>
 <h4>Registered computers · <?=count($devices)?></h4>
-<?php if($latest):?><small>Latest release · v<?=e($latest)?></small><?php endif?>
+<?php if($latest):?><small>Latest release · v<?=e($latest)?><?=!empty(softwareRelease()['coverage'])?' · '.e(softwareRelease()['coverage']):''?></small><?php endif?>
 <?php foreach($devices as $device):
  $known=$latest&&preg_match('/^\d+\.\d+\.\d+(-beta\.\d+)?$/D',$device['version']??'');
  $behind=$known&&version_compare($device['version'],$latest,'<');?>
-<div class="shop-device"><strong><?=e($device['label'])?></strong><span><?=$device['version']?'v'.e($device['version']):'Version unknown'?></span><?php if($known):?><b><?=$behind?'Update available':($latest===$device['version']?'Current':'Newer build')?></b><?php endif?><small>License check · <?=e($time($device['last_seen']))?></small></div>
+<div class="shop-device"><strong><?=e($device['label'])?></strong><span><?=$device['version']?'v'.e($device['version']):'Version unknown'?></span><?php if($known):?><b><?=$behind?(!empty(softwareRelease()['coverage'])?'Behind latest · check platform':'Update available'):($latest===$device['version']?'Current':'Newer build')?></b><?php endif?><small>License check · <?=e($time($device['last_seen']))?></small></div>
 <?php if($behind&&active($s)&&version_compare($device['version'],'0.6.0-beta.9','<')):?>
 <details><summary>Manual upgrade link · <?=e($device['label'])?></summary>
 <p>Copy this private link to the registered user. It allows installer downloads for 24 hours. It cannot activate a new computer.</p>
