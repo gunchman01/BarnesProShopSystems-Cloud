@@ -249,6 +249,9 @@ def download(expected,key=newcode,platform='windows',origin='https://updates.bar
  if expected==200:assert body==b'demo' and 'XFrames-Setup.exe' in r.headers['Content-Disposition']
 assert b'Choose your computer' in u.urlopen('http://127.0.0.1:18993/download/').read()
 assert u.urlopen('http://127.0.0.1:18993/download/').headers['Referrer-Policy']=='same-origin'
+info=json.load(u.urlopen('http://127.0.0.1:18993/download/?availability=1'))
+assert info==dict(version='0.6.0-beta.9',notes='CI',platforms=dict(windows=dict(available=True,version='0.6.0-beta.9',bytes=4)))
+assert b'value="windows" checked' in u.urlopen('http://127.0.0.1:18993/download/?platform=windows').read()
 download(403,origin='https://unrelated.invalid')
 download(403,origin='null')
 download(404,platform='../other')

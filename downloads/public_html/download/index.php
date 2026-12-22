@@ -11,7 +11,7 @@ if(!in_array($_SERVER['HTTPS']??'',['on','1'],true)){
  http_response_code(403);
  exit('HTTPS required. Open https://updates.barnesproshopsystems.com/download/');
 }
-require __DIR__.'/release.php';
+$manifest=require __DIR__.'/release.php';
 require __DIR__.'/verify.php';
 $directory=dirname(__DIR__,2).'/barnes-private/installers/'.$version;
 $available=[];
@@ -24,8 +24,21 @@ $method=$_SERVER['REQUEST_METHOD']??'GET';
 if(!in_array($method,['GET','HEAD','POST'],true)){
  header('Allow: GET, HEAD, POST');http_response_code(405);exit;
 }
+if($method==='GET'&&isset($_GET['availability'])){
+ header('Content-Type: application/json; charset=utf-8');
+ header('Access-Control-Allow-Origin: *');
+ $platforms=[];
+ foreach($builds as $id=>$build){
+  $platforms[$id]=['version'=>$priorVersions[$id]??$version,'bytes'=>$build[1],'available'=>isset($available[$id])];
+ }
+ exit(json_encode(['version'=>$version,'notes'=>$manifest['notes']??'','platforms'=>$platforms],JSON_THROW_ON_ERROR));
+}
 $error='';
 $choice=array_key_first($available);
+if($method==='GET'&&isset($_GET['platform'])&&is_string($_GET['platform'])&&isset($builds[$_GET['platform']])){
+ $choice=$_GET['platform'];
+ if(!isset($available[$choice]))$error='That installer is currently unavailable. Contact Barnes support for your platform.';
+}
 if($method==='POST'){
  $input=$_POST['key']??null;
  $id=$_POST['platform']??null;

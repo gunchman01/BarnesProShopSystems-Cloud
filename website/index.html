@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Barnes ProShop Systems | Bowling Pro Shop Software</title>
+<meta name="description" content="Keep bowling ball layouts, customer histories and plug work together. Explore Barnes ProShop Systems for Windows and Mac and request beta access.">
+<link rel="icon" href="logo.png"><link rel="stylesheet" href="site.css"><link rel="preload" as="font" href="bold.ttf" type="font/ttf" crossorigin>
+<script defer src="settings.js"></script><script defer src="demo.js"></script><style>
+.os{width:fit-content}.os span{color:var(--mint)}footer.bar{flex-wrap:wrap;gap:16px} @media(min-width:921px) and (max-width:1100px){nav{gap:16px}}
+#pricing{border-bottom:1px solid var(--line);background:radial-gradient(ellipse at 50% 60%,#0b2636,transparent 69%)}
+.pricehead,.period,.plan a,.plan li{display:flex;align-items:center}
+.pricehead{justify-content:space-between;gap:20px;flex-wrap:wrap}
+.pricehead h2{margin-bottom:12px}
+.period{border-radius:32px;border:1px solid #354c64;padding:5px;background:#091426}
+.period button{border-radius:25px;color:#d5e3f8;font-weight:700;padding:9px 18px;font-size:.94rem}
+.period button[aria-pressed=true]{background:var(--mint);color:#041c20}
+.period small{font-size:.76rem;margin-left:4px}
+.plans{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:36px 0 24px}
+.plan{display:flex;flex-direction:column;padding:clamp(20px,2.1vw,35px);border:1px solid #31445e;border-radius:19px;background:#0f1c30}
+.plan:nth-child(2){border-color:var(--mint);background:linear-gradient(160deg,#123a42,#0c1d30 60%)}
+.plan h3{font-size:1.6rem;margin:0 0 10px;letter-spacing:-.03em}
+.plan p,.plan li{font-size:.97rem}
+.plan .amount{font-size:clamp(2rem,3.2vw,3.4rem);font-weight:800;letter-spacing:-.05em;line-height:1.25}
+.plan .rate{margin:22px 0 2px}
+.plan .cycle,.plan .saving{font-size:.88rem;color:var(--soft)}
+.plan .saving{color:var(--mint)}
+.plan ul{border-top:1px solid #30445b;margin:23px 0 30px;padding:19px 0 0;list-style:none}
+.plan li{gap:10px;padding:4px 0;align-items:baseline}
+.plan li:before{content:"✓";color:var(--mint);font-weight:bold}
+.plan a{justify-content:space-between;margin-top:auto;font-size:.95rem;padding:13px 15px}
+.plan:not(:nth-child(2)) a{background:transparent;color:var(--mint);border:1px solid #338880}
+.plan:not(:nth-child(2)) a:hover{background:#123943}
+#pricing .note{font-size:.94rem;max-width:82ch}
+#pricing details{margin-top:20px}
+#pricing table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.97rem}
+#pricing th,#pricing td{padding:11px 4px;text-align:center;border-bottom:1px solid var(--line)}
+#pricing th:first-child{text-align:left;width:42%}
+#pricing td{color:var(--mint)}
+#pricing td.no{color:#9cafc4}
+#pricing th[scope=row]{font-weight:400}
+@media(min-width:921px) and (max-width:1100px){#nav{gap:14px;font-size:.84rem}}
+@media(max-width:900px){.plans{grid-template-columns:1fr}.plan .amount{font-size:2.55rem}.pricehead{display:grid}.period{width:fit-content}}
+@media(max-width:640px){.period button{padding:9px 12px;font-size:.86rem}#pricing table{font-size:.81rem}#pricing th:first-child{width:36%}#pricing thead th:not(:first-child){writing-mode:vertical-rl;text-align:left}#pricing th,#pricing td{padding:9px 3px}}
+</style></head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+<symbol id="profile" viewBox="0 0 32 32"><circle cx="12" cy="10" r="5"/><path d="M3 27v-3a9 7 0 0 1 18 0v3M21 5a5 5 0 0 1 0 10m3 4q6 1 5 8"/></symbol>
+<symbol id="ball" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13"/><circle cx="12" cy="11" r="1.4"/><circle cx="18" cy="9" r="1.4"/><circle cx="17" cy="16" r="1.8"/></symbol>
+<symbol id="clip" viewBox="0 0 32 32"><rect x="10" y="3" width="12" height="6" rx="2"/><path d="M10 6H6v23h20V6h-4M11 18l4 4 7-8"/></symbol>
+<symbol id="catalog" viewBox="0 0 32 32"><path d="M3 4h10v10H3zM19 4h10v10H19zM3 20h10v9H3zM19 20h10v9H19z"/></symbol>
+<symbol id="megaphone" viewBox="0 0 32 32"><path d="M11 12l15-7v21l-15-6H4v-8h7v8m-4 0 3 8h5l-3-7M29 13v5"/></symbol>
+<symbol id="pos" viewBox="0 0 32 32"><rect x="2" y="5" width="28" height="22" rx="4"/><path d="M2 12h28M7 21h6"/></symbol>
+<symbol id="box" viewBox="0 0 32 32"><path d="M3 9l13-7 13 7v14l-13 7-13-7zM3 9l13 7 13-7M16 16v14M10 5l13 8v5"/></symbol>
+</defs></svg>
+<header id="top"><div class="wrap bar">
+<a class="brand" href="#top"><img src="logo.png" alt=""><span>Barnes<small>ProShop Systems</small></span></a>
+<nav id="nav"><a href="#features">Features</a><a href="#tour">Live demo</a><a href="#pricing">Pricing</a><a href="download/">Download</a><a href="#faq">FAQ</a></nav>
+<a class="btn mini" href="#beta">Join the beta <svg><use href="#arrow"/></svg></a>
+<button id="toggle" aria-label="Toggle menu" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/></svg></button>
+</div></header>
+<main>
+<section class="hero"><div class="wrap">
+<div class="eyebrow">Bowling pro shop software</div>
+<h1>Every bowler.<br><em>Every detail.</em></h1>
+<p>Pull up a customer’s last fit, check the drill sheet at the press and track plug work from start to finish.</p>
+<div class="buttons"><a class="btn" href="#beta">Request beta access <svg><use href="#arrow"/></svg></a>
+<a class="btn outline" href="#tour"><svg viewBox="0 0 24 24"><path d="M6 4l13 8-13 8z"/></svg>Try the demo</a></div>
+<a class="os" href="download/" aria-label="Download for Windows or Mac"><svg viewBox="0 0 20 20"><path d="M1 3l8-1v7H1zm9-1 9-1v8h-9zM1 10h8v8l-8-1zm9 0h9v9l-9-1z"/></svg>Windows <i></i><svg viewBox="0 0 24 24"><path d="M17 1q0 4-5 5 0-4 5-5M20 8c-5 4-2 8 1 9-4 9-6 5-9 5s-5 4-9-5C0 9 5 4 10 7c3 2 6-4 10 1"/></svg>macOS <span>↗</span></a>
+</div></section>
+<section id="features"><div class="wrap features">
+<article><svg><use href="#profile"/></svg><h3>Customer history</h3><p>Find a bowler by name, phone or ball. See past layouts and notes together.</p></article>
+<article><svg><use href="#ball"/></svg><h3>Digital drill sheets</h3><p>Read spans, pitches and insert sizes on a tablet right at the drill press.</p></article>
+<article><svg><use href="#catalog"/></svg><h3>Ball catalog</h3><p>Search over 1,800 models across 12 brands, including retired equipment.</p></article>
+<article><svg><use href="#clip"/></svg><h3>Plug list</h3><p>Track plugs, resurfaces and custom work. Check off each job as it’s finished.</p></article>
+</div></section>
+<section id="tour" class="wrap pad split"><div><div class="eyebrow">Interactive demo</div>
+<h2>See the fit.<br>Check the numbers.</h2><p>Switch grips on this sample drill sheet. Watch the spans change and see how the thumb section adapts for a two-handed bowler.</p>
+<div class="grips" aria-label="Sample grip" role="group"><button aria-pressed="true">Finger Tip</button><button aria-pressed="false">Conventional</button><button aria-pressed="false">Two Handed</button></div>
+<dl id="readout" aria-live="polite"></dl>
+</div><div class="screen"><div class="screenbar"><b>Drill sheet</b><span>Sample bowler · 15 lb</span></div><div id="diagram"></div><small>Illustration only · Not a drilling guide</small></div></section>
+<section id="roadmap"><div class="wrap pad"><div class="eyebrow">Coming soon</div><h2>More tools for your shop.</h2><p>Three modules are on the roadmap for Barnes ProShop Systems.</p>
+<div class="modules">
+<article><svg><use href="#megaphone"/></svg><h3>Marketing</h3><p>Draft newsletters, announce new balls and invite customers back for service.</p></article>
+<article><svg><use href="#pos"/></svg><h3>Point of sale (POS)</h3><p>Ring up equipment and drilling services together and keep a record of each sale.</p></article>
+<article><svg><use href="#box"/></svg><h3>Inventory</h3><p>Track balls by model and weight, check insert stock and see what needs reordering.</p></article>
+</div></div></section>
+<section id="pricing" aria-labelledby="pricing-title"><div class="wrap pad">
+<div class="eyebrow">Planned pricing</div><div class="pricehead"><div><h2 id="pricing-title">Choose your shop’s plan.</h2>
+<p>USD per location. All plans include software updates.</p></div>
+<div class="period" role="group" aria-label="Billing period"><button aria-pressed="true">Monthly</button><button aria-pressed="false">Annual <small>Save 16%</small></button></div></div>
+<div class="plans" aria-live="polite"><div class="plan" data-plan="Core" data-month="24.99" data-year="249.99"><h3>Core</h3><p>For the drill press and workbench.</p>
+<div class="rate"><span class="amount">$24.99</span><span class="cycle"> / month</span></div><span class="saving">$249.99 billed annually</span>
+<ul><li>Customer and ball history</li><li>Drill sheets and ball catalog</li><li>Plug list and work orders</li><li>Kiosk and tablet access</li><li>Cloud backups and offline access</li></ul>
+<a class="btn" href="#beta">Ask about Core <svg aria-hidden="true"><use href="#arrow"/></svg></a></div><div class="plan" data-plan="Professional" data-month="44.99" data-year="449.99"><h3>Professional</h3><p>For shops selling gear and services.</p>
+<div class="rate"><span class="amount">$44.99</span><span class="cycle"> / month</span></div><span class="saving">$449.99 billed annually</span>
+<ul><li>Everything in Core</li><li>Point of sale</li><li>External terminal payment records</li><li>Inventory by weight and size</li><li>Sales reports</li></ul>
+<a class="btn" href="#beta">Ask about Professional <svg aria-hidden="true"><use href="#arrow"/></svg></a></div><div class="plan" data-plan="Complete" data-month="59.99" data-year="599.99"><h3>Complete</h3><p>For shops growing repeat business.</p>
+<div class="rate"><span class="amount">$59.99</span><span class="cycle"> / month</span></div><span class="saving">$599.99 billed annually</span>
+<ul><li>Everything in Professional</li><li>Marketing tools</li><li>AI newsletter drafts</li><li>Customer email campaigns</li><li>Remote owner dashboard</li></ul>
+<a class="btn" href="#beta">Ask about Complete <svg aria-hidden="true"><use href="#arrow"/></svg></a></div></div><p class="note">These are proposed launch plans. Cloud backups, live sales, marketing and remote reporting are still in development. Beta testing uses fictional data. Asking about a plan opens an email draft and won’t start a subscription.</p>
+<details><summary>Compare all plan features</summary><table aria-label="Planned features by subscription"><thead><tr><th scope="col">Feature</th><th scope="col">Core</th><th scope="col">Professional</th><th scope="col">Complete</th></tr></thead><tbody><tr><th scope="row">Customer management</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Ball drilling layouts</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Ball catalog</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Plug and work orders</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Customer kiosk</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Tablet drill sheets</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Cloud backups</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Offline access</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Software updates</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Inventory</th><td class="no">—<span hidden>Excluded</span></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Point of sale</th><td class="no">—<span hidden>Excluded</span></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Sales reporting</th><td class="no">—<span hidden>Excluded</span></td><td>Yes</td><td>Yes</td></tr>
+<tr><th scope="row">Marketing</th><td class="no">—<span hidden>Excluded</span></td><td class="no">—<span hidden>Excluded</span></td><td>Yes</td></tr>
+<tr><th scope="row">AI newsletters</th><td class="no">—<span hidden>Excluded</span></td><td class="no">—<span hidden>Excluded</span></td><td>Yes</td></tr>
+<tr><th scope="row">Customer campaigns</th><td class="no">—<span hidden>Excluded</span></td><td class="no">—<span hidden>Excluded</span></td><td>Yes</td></tr>
+<tr><th scope="row">Remote owner dashboard</th><td class="no">—<span hidden>Excluded</span></td><td class="no">—<span hidden>Excluded</span></td><td>Yes</td></tr>
+</tbody></table></details></div></section>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const buttons=document.querySelectorAll('#pricing .period button')
+ function billing(annual){
+  buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===Number(annual))))
+  for(const card of document.querySelectorAll('#pricing .plan')){
+   const {month,year,plan}=card.dataset
+   card.querySelector('.amount').textContent='$'+(annual?year:month)
+   card.querySelector('.cycle').textContent=annual?' / year':' / month'
+   card.querySelector('.saving').textContent=annual?'Save $'+(12*month-year).toFixed(2)+' per year':'$'+year+' billed annually'
+   const email=window.BARNES_EMAIL?.trim()
+   if(email)card.querySelector('a').href='mailto:'+email+'?subject='+encodeURIComponent('Barnes ProShop Systems • '+plan+' inquiry')+'&body='+encodeURIComponent(['I’m interested in the '+plan+' plan with '+(annual?'annual':'monthly')+' billing. Please send me beta and launch details.','','Shop name: ','Computer (Windows or Mac): '].join('\n'))
+  }
+ }
+ buttons.forEach((button,i)=>button.addEventListener('click',()=>billing(i===1)))
+ billing(false)
+})
+</script>
+<section class="wrap pad split" id="faq"><div><div class="eyebrow">FAQ</div><h2>Before you try it.</h2></div><div>
+<details open><summary>Can I use the beta for live customer records?</summary><p>Start with sample records. Before adding customer data, confirm your shop’s cloud setup, staff access and backup plan with Barnes.</p></details>
+<details><summary>Can I use a tablet at the press?</summary><p>Yes. Pair an iPad or Android tablet over trusted shop Wi-Fi to search for a customer and read a drill sheet. You can also pair a tablet as a signup kiosk.</p></details>
+<details><summary>Which computers can run it?</summary><p>The beta has installers for 64-bit Windows, Apple silicon Macs and Intel Macs. The Mac beta is not yet notarized by Apple.</p></details>
+<details><summary>What happens when I request access?</summary><p>Your email app opens a draft for the Barnes team. Tell us about your shop and which computer you use, then send the email. We’ll follow up with next steps.</p></details>
+</div></section>
+<section id="beta"><div class="wrap pad"><h2>Try it in your pro shop.</h2><p>Let us know your shop name and whether you use Windows or Mac.</p>
+<a id="request" class="btn">Email a beta request <svg><use href="#arrow"/></svg></a><p class="address">Or write to <a id="contact"></a></p></div></section>
+</main><footer class="wrap bar"><a href="#top" class="brand"><img src="logo.png" alt=""><span>Barnes<small>ProShop Systems</small></span></a><span>© 2026 Barnes ProShop Systems</span><a href="#roadmap">Coming soon</a><a href="download/">Download</a><a href="#top">Back to top ↑</a></footer></body></html>
