@@ -48,13 +48,19 @@ echo '<?php return ["password"=>getenv("barnesps_management"),"seed"=>hash("sha2
 echo '<?php $_SERVER["HTTPS"]="on";if(str_starts_with($_SERVER["REQUEST_URI"],"/shop.php")){require "shop.php";exit;} require str_starts_with($_SERVER["REQUEST_URI"],"/license.php")?"license.php":"index.php";' > router.php
 (cd public_html && exec php -S 127.0.0.1:18992 ../router.php) >log 2>&1 &
 pid=$!
-mkdir -p downloads/barnes-private/installers/0.6.0-beta.8
-printf 'demo' > downloads/barnes-private/installers/0.6.0-beta.8/XFrames-Setup.exe
+mkdir -p downloads/barnes-private/installers/0.6.0-beta.9
+printf 'demo' > downloads/barnes-private/installers/0.6.0-beta.9/XFrames-Setup.exe
 cd downloads/public_html
 for file in download/*.php;do php -l "$file";done
-sed -i 's/121168415/4/' download/release.php
-sed -i 's|https://admin.barnesproshopsystems.com/license.php|http://127.0.0.1:18992/license.php|' download/verify.php
-echo '<?php $_SERVER["HTTPS"]="on";require __DIR__."/download/index.php";' > router.php
+cat > download/release.php <<'PHP'
+<?php
+$version='0.6.0-beta.9';
+$builds=['windows'=>['XFrames-Setup.exe',4,'Windows','64-bit PC',hash('sha256','demo')]];
+return ['version'=>$version,'builds'=>$builds,'notes'=>'CI'];
+PHP
+cp download/release.php ../../barnes-private/desktop-release.php
+sed -i 's|https://admin.barnesproshopsystems.com/license.php|http://127.0.0.1:18992/license.php|' download/verify.php download/installer.php
+echo '<?php $_SERVER["HTTPS"]="on";require __DIR__.(str_starts_with($_SERVER["REQUEST_URI"],"/download/installer.php")?"/download/installer.php":"/download/index.php");' > router.php
 php -S 127.0.0.1:18993 router.php >../../downloads.log 2>&1 &
 dlpid=$!
 cd ../..
@@ -201,6 +207,28 @@ report=summary(1)
 assert 'Verified' in report and '1,052' in report and '1,737' in report and '3,474' in report,report[:600]
 assert '1 SKU · 2 units' in report and 'Registered computers · 1' in report and 'v0.6.0-beta.1' in report
 assert 'Edited' not in report and 'xframes:10' not in report and '1,052' not in summary(2)
+assert 'Update available' in report and session()['latest']=='0.6.0-beta.9'
+def installer(ticket,expected,platform=''):
+ payload=json.dumps(dict(ticket=ticket,platform=platform)).encode()
+ try:r=u.urlopen(u.Request('http://127.0.0.1:18993/download/installer.php',payload,{'Content-Type':'application/json'}))
+ except u.HTTPError as e:r=e
+ assert r.status==expected,(r.status,expected)
+ if expected==200:assert r.read()==b'demo'
+manual=re.search(r'upgrade.php#([^"]+)',report)[1]
+installer(manual,200,'windows')
+installer(manual,403,'intel')
+installer(manual+'x',403,'windows')
+import hmac,hashlib
+expired='1.manual.1.'+'a'*24
+expired+='.'+hmac.new(hashlib.sha256(b'ci only').digest(),('bps-update-v1:0.6.0-beta.9:'+expired).encode(),'sha256').hexdigest()
+installer(expired,403,'windows')
+assert session(action='updates',file='bad')==400
+assert session(secret=secrets.token_hex(32),action='updates',file='XFrames-Setup.exe')==403
+release=session(action='updates',file='XFrames-Setup.exe')['release']
+assert release['digest']=='sha256:'+hashlib.sha256(b'demo').hexdigest()
+installer(release['ticket'],200)
+installer(release['ticket'],403,'apple')
+print('Licensed update and manual link passed')
 print('XFrames import, 6263 record snapshot, incremental sync and safe replay passed')
 assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)
 newcode=re.search('BPS-[0-9A-F]{32}',second('issue',label='Guided PC'))[0]
@@ -305,6 +333,8 @@ assert session()['modules']==['marketing']
 assert 'computer slots' in post('issue',label='Extra')
 post('save',seats=1)
 assert session()['state']=='suspended' and shop(a)==403
+installer(release['ticket'],403)
+assert session(action='updates',file='XFrames-Setup.exe')==403
 post('save',enabled=1,seats=1,expires='2001-01-01')
 assert session()['state']=='expired'
 post('revoke',device=1)

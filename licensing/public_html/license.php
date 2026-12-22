@@ -5,7 +5,14 @@ if($_SERVER['REQUEST_METHOD']!=='POST')stop(405,'POST required');
 if(!str_starts_with($_SERVER['CONTENT_TYPE']??'','application/json'))stop(415,'JSON required');
 $a=json_decode(file_get_contents('php://input',false,null,0,2049),true,5);
 $op=$a['action']??'license';
-if(!in_array($op,['license','preview','enroll','feedback'],true))stop(400,'Unknown action');
+$software=dirname(__DIR__).'/barnes-private/software.php';
+$release=[];
+if(is_readable($software)){
+ require_once $software;
+ $release=softwareRelease();
+ if($op==='verifyUpdate')checkTicket(is_string($a['ticket']??null)?$a['ticket']:'',is_string($a['platform']??null)?$a['platform']:'');
+}
+if(!in_array($op,['updates','license','preview','enroll','feedback'],true))stop(400,'Unknown action');
 $wizard=in_array($op,['preview','enroll'],true);
 $code=$wizard?($a['setupCode']??''):($a['code']??'');
 if($wizard&&$code==='')stop(400,'Key required');
@@ -21,6 +28,18 @@ if(!$d||($d['token_hash']!==null&&!hash_equals($d['token_hash'],$hash)))stop(403
 $s=query('SELECT * FROM pilot_shops WHERE id=?',$d['shop'])->fetch();
 $valid=active($s)&&!$d['revoked'];
 $extra=[];
+if($op==='license'&&$valid&&$release)$extra['latest']=$release['version'];
+if($op==='updates'){
+ if(!$valid||!$d['token_hash']||$code!=='')stop(403,'Active computer required');
+ if(!$release)stop(503,'No release');
+ $file=$a['file']??null;
+ $platform=null;
+ foreach($release['builds'] as $target=>$build)if($build[0]===$file)$platform=$target;
+ if(!$platform)stop(400,'Unknown installer');
+ $build=$release['builds'][$platform];
+ $extra=['action'=>'updates','release'=>['file'=>$file,'size'=>$build[1],'digest'=>'sha256:'.$build[4],
+  'notes'=>$release['notes'],'version'=>$release['version'],'ticket'=>updateTicket((int)$d['id'],$platform)]];
+}
 if($op==='feedback'){
  if(!$valid||!$d['token_hash']||$code!=='')stop(403,'Active computer required');
  $message=$a['message']??null;

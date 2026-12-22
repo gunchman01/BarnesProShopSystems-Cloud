@@ -8,7 +8,12 @@ session_write_close();
 $s=query('SELECT s.enabled,s.expires FROM pilot_shops s LEFT JOIN pilot_archive a ON a.shop=s.id WHERE s.id=? AND a.shop IS NULL',$id)->fetch();
 if(!$s)stop(404,'Shop unavailable.');
 $link=$onboard?query('SELECT c.business_id,c.online,b.enabled,b.database_key FROM cloud_shops c JOIN businesses b ON b.id=c.business_id WHERE c.shop=?',$id)->fetch():null;
-$devices=query('SELECT label,version,last_seen FROM pilot_devices WHERE shop=? AND revoked=0 AND token_hash IS NOT NULL ORDER BY last_seen DESC,id',$id)->fetchAll();
+$devices=query('SELECT id,label,version,last_seen FROM pilot_devices WHERE shop=? AND revoked=0 AND token_hash IS NOT NULL ORDER BY last_seen DESC,id',$id)->fetchAll();
+$latest=null;
+if(is_readable(__DIR__.'/software.php')){
+ require_once __DIR__.'/software.php';
+ $latest=softwareRelease()['version']??null;
+}
 $access=!$onboard?'Setup unavailable':(!$link?'Unassigned':(!$link['online']||!$link['enabled']?'Paused':(!active($s)?'License inactive':'Enabled')));
 $health='Unassigned';
 $backup='Unavailable';
@@ -73,7 +78,15 @@ if($link){
 </dl>
 <small>Activity includes record changes, imports and stock reports. Desktop sync completion is not tracked.</small>
 <h4>Registered computers · <?=count($devices)?></h4>
-<?php foreach($devices as $device):?>
-<div class="shop-device"><strong><?=e($device['label'])?></strong><span><?=$device['version']?'v'.e($device['version']):'Version unknown'?></span><small>License check · <?=e($time($device['last_seen']))?></small></div>
+<?php if($latest):?><small>Latest release · v<?=e($latest)?></small><?php endif?>
+<?php foreach($devices as $device):
+ $known=$latest&&preg_match('/^\d+\.\d+\.\d+(-beta\.\d+)?$/D',$device['version']??'');
+ $behind=$known&&version_compare($device['version'],$latest,'<');?>
+<div class="shop-device"><strong><?=e($device['label'])?></strong><span><?=$device['version']?'v'.e($device['version']):'Version unknown'?></span><?php if($known):?><b><?=$behind?'Update available':($latest===$device['version']?'Current':'Newer build')?></b><?php endif?><small>License check · <?=e($time($device['last_seen']))?></small></div>
+<?php if($behind&&active($s)&&version_compare($device['version'],'0.6.0-beta.9','<')):?>
+<details><summary>Manual upgrade link · <?=e($device['label'])?></summary>
+<p>Copy this private link to the registered user. It allows installer downloads for 24 hours. It cannot activate a new computer.</p>
+<input aria-label="Private upgrade link" readonly value="https://updates.barnesproshopsystems.com/download/upgrade.php#<?=e(updateTicket((int)$device['id'],'manual'))?>">
+</details><?php endif?>
 <?php endforeach?>
 <small>Checked <?=gmdate('Y-m-d H:i:s')?> UTC</small>
