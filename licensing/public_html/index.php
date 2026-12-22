@@ -4,6 +4,8 @@ require dirname(__DIR__).'/barnes-private/portal.php';
 header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 $onboard=is_readable(dirname(__DIR__).'/barnes-private/shops.php');
 if($onboard)require dirname(__DIR__).'/barnes-private/onboard.php';
+$backups=$onboard&&is_readable(dirname(__DIR__).'/barnes-private/backups.php');
+if($backups)require dirname(__DIR__).'/barnes-private/backups.php';
 $today=gmdate('Y-m-d');
 $packages=['custom'=>['Custom',[],'',''],'core'=>['Core',[0,0,0],'24.99','249.99'],'professional'=>['Professional',[1,1,0],'44.99','449.99'],'complete'=>['Complete',[1,1,1],'59.99','599.99']];
 $cycles=['manual'=>'Manual / existing','trial'=>'30-day trial','monthly'=>'Monthly','annual'=>'Annual','founding'=>'Founding monthly'];
@@ -55,6 +57,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }
  if(!isset($_SESSION['owner']))stop(403,'Sign in again.');
  $id=(int)($_POST['id']??0);
+ if($backups&&$op==='backupNow'){
+  $row=query('SELECT c.shop,c.business_id,b.database_key FROM cloud_shops c JOIN businesses b ON b.id=c.business_id WHERE c.shop=?',$id)->fetch();
+  if(!$row)problem('Shop database unavailable.');
+  $ok=runBackup($row);
+  audit($id,$ok?'Verified cloud backup':'Cloud backup failed');
+  problem($ok?'Backup verified.':'Backup failed. Check storage, key and server log.');
+ }
  $db->beginTransaction();
  if($op==='create'){
   $name=trim($_POST['name']??'');
@@ -175,7 +184,7 @@ if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC
 <label>Computer limit<input type="number" min="1" max="100" name="seats" value="<?=$s['seats']?>" required></label>
 <label>Last valid day · UTC<input type="date" name="expires" value="<?=e($s['expires'])?>"></label>
 <button>Save license</button></form>
-<?php if($onboard)require dirname(__DIR__).'/barnes-private/cloud-form.php';?>
+<?php if($onboard)require dirname(__DIR__).'/barnes-private/cloud-form.php';if($backups&&$link)backupPanel($id);?>
 <details><summary>Computers &amp; activation keys</summary>
 <?php form('issue',$id)?><label>Computer label<input name="label" required placeholder="Front counter"></label><button>Issue one-time key</button></form>
 <?php foreach(query('SELECT *,issued>=UTC_TIMESTAMP()-INTERVAL 48 HOUR AS fresh FROM pilot_devices WHERE shop=? ORDER BY id DESC',$id) as $d):?>

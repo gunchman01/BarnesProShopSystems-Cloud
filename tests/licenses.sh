@@ -148,3 +148,18 @@ assert session()['state']=='revoked'
 PY
 node -e "const p=require('./packet.json'),c=require('crypto');if(!c.verify(null,Buffer.from(p.payload),{key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),Buffer.from(p.key,'base64')]),format:'der',type:'spki'},Buffer.from(p.signature,'base64')))process.exit(1)"
 echo 'Admin, registration, device limits, suspension, expiry, revocation and signed response passed'
+php barnes-private/nightly.php setup
+php barnes-private/nightly.php
+MYSQL_PWD=root mysql -uroot <<SQL
+CREATE DATABASE barnesps_recovery;
+CREATE USER 'barnesps_recovery'@'localhost' IDENTIFIED BY '$shop01';
+GRANT ALL ON barnesps_recovery.* TO 'barnesps_recovery'@'localhost';
+SQL
+echo '<?php return getenv("shop01");' > barnes-private/recovery-password.php
+copy=$(basename "$(ls barnes-private/backups/1/*.bps | head -1)")
+restore(){ php barnes-private/nightly.php restore 1 "$copy" "$1"; }
+if restore RESTORE-shop-2; then exit 1; fi
+restore RESTORE-xframes
+if restore RESTORE-xframes; then exit 1; fi
+MYSQL_PWD=root mysql -uroot -N -e "SELECT location_id FROM barnesps_recovery.shop_stock" | grep sheridan
+echo 'Isolated recovery passed'
