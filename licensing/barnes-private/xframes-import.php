@@ -18,7 +18,7 @@ function xfArray($v):array{
  if(!is_array($v))throw new ImportIssue('Unreadable drilling details');
  return $v;
 }
-function xfValues(array $f):array{
+function xfValues(array $f,string $position):array{
  $pitch=[];
  foreach(['forward','reverse'] as $dir){
   $v=trim(xfText($f[$dir.'_pitch']??''));
@@ -26,7 +26,7 @@ function xfValues(array $f):array{
  }
  $lat=trim(xfText($f['lateral_pitch']??''));
  $dir=strtolower(trim(xfText($f['lateral_dir']??'')));
- if($lat!==''&&$lat!=='0'&&!in_array($dir,['left','right'],true))throw new ImportIssue('Check lateral direction');
+ if($lat!==''&&$lat!=='0'&&!in_array($dir,['left','right'],true))throw new ImportIssue("Check lateral direction ($position)");
  return [xfText($f['drill_size']??''),implode(' / ',$pitch)?:'0',
   $lat===''||$lat==='0'?'0':"$lat ".ucfirst($dir),xfText($f['insert']??'')];
 }
@@ -48,13 +48,13 @@ function xfLayouts(array $b):array{
    if(!is_array($f))throw new ImportIssue('Invalid finger');
    $span=xfText($f['span']??'');
    $fingers[]=['label'=>ucfirst(xfText($f['name']??'')?:'Finger '.($i+1)),
-    'values'=>[$span!==''?$span:xfText($v('span')),...xfValues($f)]];
+    'values'=>[$span!==''?$span:xfText($v('span')),...xfValues($f,"$h finger ".($i+1))]];
   }
   $thumb=null;
   if((int)$v('thumb_used')){
    $t=[];
    foreach(['forward_pitch','reverse_pitch','lateral_pitch','lateral_dir','insert','drill_size'] as $k)$t[$k]=$v('thumb_'.$k);
-   [$size,$pitch,$lat,$insert]=xfValues($t);
+   [$size,$pitch,$lat,$insert]=xfValues($t,"$h thumb");
    $extra=xfArray(xfArray($b['thumb_details']??null)[$h]??null);
    $thumb=[$size,xfText($extra['actual']??''),$pitch,$lat,xfText($b['degree_of_oval']??''),xfText($b['oval_width']??''),empty($extra['offset'])?'—':'Yes',xfText($extra['mill']??''),$insert];
   }
@@ -80,7 +80,7 @@ function xfRead():array{
 }
 function xfPlan(PDO $c,array $data,bool $write):array{
  $warnings=$reasons=$native=$nativeSerial=$prior=$owners=$seen=$serials=$issues=$sample=$ids=[];
- $counts=['Bowlers'=>0,'Balls'=>0,'Drill sheets'=>0,'Already imported'=>0];
+ $counts=['Bowlers'=>0,'Balls'=>0,'Of those balls, labeled by website ID'=>0,'Drill sheets'=>0,'Already imported'=>0];
  $keys=fn($n,$e,$p)=>array_filter([strtolower(trim($n)),strtolower(trim($e)),preg_replace('/\D/','',(string)$p)],fn($v)=>$v!=='');
  foreach($c->query('SELECT id,source_id,full_name,email,phone,deleted_utc FROM customers') as $r){
   if($r['source_id'])$prior[$r['source_id']]=$r['deleted_utc']?false:$r['id'];
@@ -140,7 +140,8 @@ function xfPlan(PDO $c,array $data,bool $write):array{
     $parent=$owners[xfId($r['customer_id']??null)]??false;
     if(!$parent)throw new ImportIssue('Bowler missing or held for review');
     $model=trim(xfText($r['ball_style']??'',180));
-    if($model==='')throw new ImportIssue('Missing ball name');
+    $unnamed=$model==='';
+    if($unnamed)$model='Unnamed ball #'.$r['id'];
     $serial=trim(xfText($r['serial_number']??''));
     $key=strtolower($serial);
     if(isset($nativeSerial[$key]))throw new ImportIssue('Existing desktop ball shares serial number');
@@ -149,6 +150,7 @@ function xfPlan(PDO $c,array $data,bool $write):array{
     if(isset($serials[$key]))$warnings[]="Ball $src shares serial with ".$serials[$key];
     if($key!=='')$serials[$key]??=$src;
     $counts['Balls']++;
+    if($unnamed)$counts['Of those balls, labeled by website ID']++;
     if($counts['Balls']<=4)$sample[]=$model.' · '.implode(' + ',array_keys($layouts));
     foreach($layouts as $h=>$m){
      $add('layout',bin2hex(random_bytes(16)),$id,$h,$m);
@@ -215,6 +217,7 @@ $confirm=$result&&!$result['commit']&&$result['ready'];
 <p>Website export · <?=$result['sourceCounts'][0]?> customers · <?=$result['sourceCounts'][1]?> balls</p>
 <?php foreach($result['counts'] as $label=>$n):?><p><?=e($label)?> · <?=$n?></p><?php endforeach?>
 <p><?=e(implode(' • ',$result['sample']))?></p>
+<p>Missing model names use “Unnamed ball #” followed by the original website ball ID. All measurement checks still apply.</p>
 <p>Different website IDs stay separate even when contact details or serial numbers match. Matches with existing desktop-only records are held for review.</p>
 <details><summary>Included with warnings · <?=count($result['warnings'])?></summary>
 <?php foreach($result['warnings'] as $warning):?><p><?=e($warning)?></p><?php endforeach?></details>
