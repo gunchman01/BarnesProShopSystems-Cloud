@@ -192,6 +192,15 @@ customer=next(r['data'] for r in snap['records'] if r['data'].get('source_id')==
 assert shop(a,'save',dict(entity='customer',id=customer['id'],base=1,mutation='edit-test',fields=dict(full_name='Edited')))['revision']==2
 assert 'No new eligible records' in xf()
 assert any(r['data'].get('full_name')=='Edited' for r in shop(a,'snapshot')['records'])
+def summary(shop_id,key=None):
+ data=p.urlencode(dict(shop=shop_id,csrf=csrf(page) if key is None else key)).encode()
+ try:return u.urlopen(u.Request(url+'index.php?summary=1',data,{'Cookie':cookie})).read().decode()
+ except u.HTTPError as e:return e.code
+assert summary(1,'wrong')==403 and summary(9999)==404
+report=summary(1)
+assert 'Verified' in report and '1,052' in report and '1,737' in report and '3,474' in report,report[:600]
+assert '1 SKU · 2 units' in report and 'Registered computers · 1' in report and 'v0.6.0-beta.1' in report
+assert 'Edited' not in report and 'xframes:10' not in report and '1,052' not in summary(2)
 print('XFrames import, 6263 record snapshot, incremental sync and safe replay passed')
 assert 'Changes saved' in second('save',enabled=1,seats=2,inventory=1)
 newcode=re.search('BPS-[0-9A-F]{32}',second('issue',label='Guided PC'))[0]
@@ -234,6 +243,7 @@ def archive():
 assert 'Check the shop' in second('archiveShop',archive_name='Wrong',confirm_archive=1)
 assert 'Archive changed' in second('deleteShop',confirm_delete=1,exact_name='Second Shop')
 ticket=archive()
+assert summary(2)==404
 assert shop(b,device=t2)==403 and session(secret=t2)['state']=='suspended'
 assert 'Restore this archived' in second('save',enabled=1,seats=2)
 assert 'Restore this archived' in second('enableCloud')
@@ -244,6 +254,7 @@ assert shop(b,device=t2)==403
 assert 'Changes saved' in second('enableCloud')
 assert shop(b,device=t2)['business_id']=='shop-2'
 assert 'Changes saved' in second('pauseCloud')
+assert 'Paused' in summary(2)
 assert wizard()==409
 assert shop(b,device=t2)==403
 assert shop(a)['business_id']=='xframes'

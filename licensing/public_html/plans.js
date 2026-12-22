@@ -59,7 +59,32 @@ for(const select of document.querySelectorAll('select[name=package_name]')){
   toggle.className='quiet'
   toggle.setAttribute('aria-controls',panel.id)
   header.append(toggle)
+  const summary=panel.querySelector('.shop-summary')
+  const refresh=summary?.querySelector('button')
+  async function loadSummary(){
+   if(!refresh||refresh.disabled)return
+   const status=summary.querySelector('[role=status]')
+   refresh.disabled=true
+   status.setAttribute('aria-busy','true')
+   if(!status.children.length)status.textContent='Checking shop data…'
+   try{
+    const body=new URLSearchParams({shop:summary.dataset.shop,csrf:section.querySelector('input[name=csrf]').value})
+    const response=await fetch('./index.php?summary=1',{method:'POST',body,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)})
+    if(response.status===403){status.textContent='Refresh the page and sign in again.';return}
+    if(!response.ok)throw Error()
+    const html=await response.text()
+    if(!html.includes('shop-times'))throw Error()
+    status.innerHTML=html
+   }catch{
+    status.textContent='Summary unavailable. Refresh to retry.'
+   }finally{
+    status.removeAttribute('aria-busy')
+    refresh.disabled=false
+   }
+  }
+  refresh?.addEventListener('click',loadSummary)
   const setOpen=open=>{
+   if(open&&panel.hidden)loadSummary()
    panel.hidden=!open
    toggle.textContent=open?'▾ Collapse':'▸ Expand'
    toggle.setAttribute('aria-expanded',String(open))

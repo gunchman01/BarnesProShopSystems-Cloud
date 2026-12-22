@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/barnes-private/portal.php';
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 $onboard=is_readable(dirname(__DIR__).'/barnes-private/shops.php');
 if($onboard)require dirname(__DIR__).'/barnes-private/onboard.php';
 $backups=$onboard&&is_readable(dirname(__DIR__).'/barnes-private/backups.php');
@@ -43,6 +43,11 @@ function form($op,$id=0){
 function redirect($login=false):never{
  if(session_status()===PHP_SESSION_ACTIVE&&!session_write_close())stop(503,'S4 - PHP could not save the session.');
  header('Location: ./?'.($login?'signed':'fresh').'='.bin2hex(random_bytes(10)),true,303);exit;
+}
+if(isset($_GET['summary'])){
+ if(!isset($_SESSION['owner'])||$_SERVER['REQUEST_METHOD']!=='POST'||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))stop(403,'Refresh and sign in.');
+ require dirname(__DIR__).'/barnes-private/shop-summary.php';
+ exit;
 }
 if(isset($_GET['xframes_import'])){
  if(!isset($_SESSION['owner']))stop(403,'Sign in to Barnes administration first.');
@@ -154,7 +159,7 @@ $notice=$_SESSION['notice']??'';$key=$_SESSION['code']??'';
 unset($_SESSION['notice'],$_SESSION['code']);
 ?>
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Barnes • License administration</title><link rel="stylesheet" href="portal.css?v=plans1"><script defer src="plans.js?v=1"></script>
+<title>Barnes • License administration</title><link rel="stylesheet" href="portal.css?v=summary1"><script defer src="plans.js?v=summary1"></script>
 <main><header><strong>BARNES <span>PROSHOP SYSTEMS</span></strong><small>PRIVATE BETA</small></header>
 <?php if($notice):?><aside><?=e($notice)?><?php if($key&&isset($_SESSION['owner'])):?><input readonly value="<?=e($key)?>"><?php endif?></aside><?php endif?>
 <?php if(!isset($_SESSION['owner'])):?>
@@ -186,6 +191,9 @@ if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC
 <section><?php form('create')?><label>New pro shop<input required name="name" placeholder="Business name"></label><button>Add Core license</button></form></section>
 <?php foreach($shops as $s):$id=(int)$s['id'];?>
 <section id="shop-<?=$id?>"><header><h2><?=e($s['name'])?></h2><b><?=active($s)?'Active':($s['enabled']?'Expired':'Suspended')?></b></header>
+<div class="shop-summary" data-shop="<?=$id?>">
+<header><h3>Shop data summary</h3><button type="button" class="quiet">Refresh summary</button></header>
+<div role="status"></div></div>
 <?php $plan=$s['package_name']??'custom';$cycle=$s['cycle']??'manual';?>
 <?php if($s['founder_number']):?><p>Founding shop #<?=$s['founder_number']?> · Rate protected through <?=e($s['founder_end'])?></p><?php endif?>
 <?php form('save',$id)?>
