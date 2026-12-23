@@ -19,12 +19,13 @@ MYSQL_PWD=root mysql -uroot barnesps_management < production/campaigns.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/branding.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/assistant.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/clicks.sql
+MYSQL_PWD=root mysql -uroot barnesps_management < production/marketing.sql
 tmp=$(mktemp -d)
 cp -r downloads "$tmp/"
 cp -r licensing/* "$tmp/"
 cp -r production/join "$tmp/public_html/"
 cp production/campaign-click.php "$tmp/public_html/"
-cp production/campaign-links.php production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
+cp production/campaign-policy.php production/campaign-links.php production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
 echo '<?php return ["xframes"=>"test@example.org"];' > "$tmp/barnes-private/campaign-test.php"
 echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addStringEmbeddedImage(...$v){if(!getimagesizefromstring($v[0]))throw new Exception();}function addAddress($v){if($v!=="test@example.org")throw new Exception();}function send(){file_put_contents(__DIR__."/test-email",$this->AltBody);return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
 cp production/registrations.php "$tmp/barnes-private/"
@@ -172,6 +173,12 @@ assert shop(b,'branding',dict(website='javascript:alert(1)'),t2)==400
 def campaign(action,**kw):return shop(a,'campaigns',dict(action=action,**kw))
 assert shop(b,'campaigns',dict(action='list'),t2)==403
 assert campaign('list')['target']=='test@example.org'
+settings=dict(policy_revision=0,allow_ai=1,ai_day=5,ai_month=100,test_day=10,test_month=1,customer_day=0,customer_month=0)
+assert 'Marketing administration' in page
+assert 'Changes saved' in post('marketingPolicy',**settings)
+assert 'Marketing settings changed' in post('marketingPolicy',**settings)
+assert campaign('list')['budget']['test']['left']==1
+assert campaign('list')['aiLimit']==0
 draft=dict(subject='New release',body='Preview',location_id='sheridan')
 assert campaign('save',**dict(draft,location_id='main'))==422
 assert campaign('write',brief='A shop event')==403
@@ -187,6 +194,9 @@ assert campaign('get',**updated)['photo']==jpeg
 assert campaign('save',**draft,**updated,image='https://example.org/ball.jpg')==422
 assert campaign('test',target='wrong@example.org',**updated)==403
 assert campaign('test',target='test@example.org',**updated)['accepted']
+assert campaign('test',target='test@example.org',**updated)==429
+assert campaign('list')['budget']['test']['left']==0
+assert 'Changes saved' in post('marketingPolicy',**dict(settings,policy_revision=1,test_month=310))
 assert 'campaign-click.php' not in open('barnes-private/test-email').read()
 assert campaign('test',track=True,target='test@example.org',**updated)['accepted']
 text=open('barnes-private/test-email').read()

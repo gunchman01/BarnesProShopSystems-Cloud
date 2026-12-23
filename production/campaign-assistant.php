@@ -50,13 +50,9 @@ function campaignCopy(array $result):array {
 }
 
 function writeCampaign(PDO $db,int $shop,string $shopName,string $key,int $limit,$brief):never {
-    if(!$limit)reply(403,['error'=>'ai_disabled']);
+    if(!$key)reply(403,['error'=>'ai_disabled']);
     if(!is_string($brief)||!trim($brief)||!preg_match('/^.{1,1200}$/usD',$brief))reply(422,['error'=>'brief']);
-    $day=gmdate('Y-m-d');
-    $db->prepare('INSERT INTO campaign_ai_usage VALUES(?,?,0) ON DUPLICATE KEY UPDATE attempts=attempts')->execute([$shop,$day]);
-    $reserve=$db->prepare('UPDATE campaign_ai_usage SET attempts=attempts+1 WHERE shop=? AND day_utc=? AND attempts<?');
-    $reserve->execute([$shop,$day,$limit]);
-    if(!$reserve->rowCount())reply(429,['error'=>'ai_limit']);
+    $day=reserveCampaign($db,$shop,'ai',$limit,true);
     try{
         $ch=curl_init('https://api.openai.com/v1/responses');
         curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>15,
@@ -65,7 +61,9 @@ function writeCampaign(PDO $db,int $shop,string $shopName,string $key,int $limit
         $raw=curl_exec($ch);
         $status=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
         if($status!==200){error_log('Campaign writer HTTP '.(int)$status);throw new RuntimeException();}
-        $copy=campaignCopy(json_decode($raw,true,32,JSON_THROW_ON_ERROR));
+        $result=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+        recordCampaignUsage($db,$shop,$day,$result['usage']??[]);
+        $copy=campaignCopy($result);
     }catch(Throwable $e){reply(502,['error'=>'ai_unavailable']);}
     reply(200,$copy);
 }

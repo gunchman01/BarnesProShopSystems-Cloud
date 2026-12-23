@@ -10,6 +10,7 @@ $action=$in['action']??'';
 if(!in_array($action,['list','get','report','save','test','write'],true))reply(400,['error'=>'invalid_action']);
 if(!$writes&&in_array($action,['save','test','write'],true))reply(403,['error'=>'write_disabled']);
 require_once $private.'campaign-assistant.php';
+require_once $private.'campaign-policy.php';
 [$aiKey,$aiLimit]=campaignAllowance($private,$biz);
 if($action==='write')writeCampaign($registry,$shop,$user['business_name'],$aiKey,$aiLimit,$in['brief']??null);
 $file=$private.'campaign-test.php';
@@ -21,13 +22,15 @@ $id=$in['id']??'';
 if(!is_string($id)||($id!==''&&!preg_match('/^[a-f0-9]{32}$/D',$id)))reply(400,['error'=>'invalid_id']);
 $brand=campaignBrand(rows($registry,'SELECT brand,slug FROM join_pages WHERE shop=? AND business=? AND enabled=1',[$shop,$biz])[0]??null);
 if($action==='list'){
+ $budget=shopBudget($registry,$shop,$aiLimit,$aiKey!=='',gmdate('Y-m-d'));
+ $aiLimit=$budget['ai']['daily'];
  $aiUsed=(int)(rows($registry,'SELECT attempts FROM campaign_ai_usage WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['attempts']??0);
  $accepted=(int)(rows($registry,'SELECT total FROM campaign_accepted WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['total']??0);
  $drafts=rows($registry,'SELECT id,subject,location_id,changed FROM campaign_drafts WHERE shop=? ORDER BY changed DESC,id LIMIT 100',[$shop]);
  $stats=rows($registry,"SELECT COUNT(CASE WHEN subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL AND l.enabled=1 THEN 1 END) eligible,COUNT(CASE WHEN subscribed=1 THEN 1 END) subscribed,COUNT(CASE WHEN subscribed=0 AND removed IS NOT NULL THEN 1 END) unsubscribed FROM join_people p LEFT JOIN locations l ON l.id=p.location AND l.business_id=? WHERE shop=?",[$biz,$shop])[0];
  foreach($locations as &$loc)$loc['eligible']=(int)rows($registry,'SELECT COUNT(*) n FROM join_people WHERE shop=? AND location=? AND subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL',[$shop,$loc['id']])[0]['n'];
  $used=(int)(rows($registry,'SELECT attempts FROM campaign_tests WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['attempts']??0);
- reply(200,['tracking'=>true]+compact('aiLimit','aiUsed','brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
+ reply(200,['tracking'=>true,'budget'=>$budget]+compact('aiLimit','aiUsed','brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
 }
 $draft=$id!==''?(rows($registry,'SELECT id,subject,body,location_id,revision FROM campaign_drafts WHERE shop=? AND id=?',[$shop,$id])[0]??null):null;
 if(!$draft&&($id!==''||$action!=='save'))reply(404,['error'=>'missing_draft']);
@@ -70,11 +73,7 @@ require_once $private.'signup-smtp.php';
 $mail=signupMailer();
 $mail->addAddress($target);
 
-$day=rows($registry,'SELECT UTC_DATE() AS today')[0]['today'];
-$registry->prepare('INSERT INTO campaign_tests VALUES(?,?,0) ON DUPLICATE KEY UPDATE attempts=attempts')->execute([$shop,$day]);
-$st=$registry->prepare('UPDATE campaign_tests SET attempts=attempts+1 WHERE shop=? AND day_utc=? AND attempts<10');
-$st->execute([$shop,$day]);
-if(!$st->rowCount())reply(429,['error'=>'test_limit']);
+$day=reserveCampaign($registry,$shop,'test',$aiLimit,$aiKey!=='');
 $tracking=($in['track']??false)===true;
 if($tracking)$message=trackTestLinks($registry,$shop,$draft,$brand);
 composeCampaign($mail,$user['business_name'],$draft,$brand);
