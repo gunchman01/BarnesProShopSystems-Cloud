@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if(!isset($user,$registry,$db)||empty($user['marketing']))reply(403,['error'=>'marketing_disabled']);
 $db->commit();
+require_once $private.'campaign-email.php';
 $shop=(int)$user['shop'];
 $biz=$user['business_id'];
 $in=json_decode(file_get_contents('php://input',false,null,0,48000),true);
@@ -15,20 +16,29 @@ if(!is_string($target)||!filter_var($target,FILTER_VALIDATE_EMAIL))$target='';
 $locations=rows($registry,'SELECT id,location_name FROM locations WHERE business_id=? AND enabled=1 ORDER BY location_name',[$biz]);
 $id=$in['id']??'';
 if(!is_string($id)||($id!==''&&!preg_match('/^[a-f0-9]{32}$/D',$id)))reply(400,['error'=>'invalid_id']);
+$brand=campaignBrand(rows($registry,'SELECT brand,slug FROM join_pages WHERE shop=? AND business=? AND enabled=1',[$shop,$biz])[0]??null);
 if($action==='list'){
+ $accepted=(int)(rows($registry,'SELECT total FROM campaign_accepted WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['total']??0);
  $drafts=rows($registry,'SELECT id,subject,location_id,changed FROM campaign_drafts WHERE shop=? ORDER BY changed DESC,id LIMIT 100',[$shop]);
  $stats=rows($registry,"SELECT COUNT(CASE WHEN subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL AND l.enabled=1 THEN 1 END) eligible,COUNT(CASE WHEN subscribed=1 THEN 1 END) subscribed,COUNT(CASE WHEN subscribed=0 AND removed IS NOT NULL THEN 1 END) unsubscribed FROM join_people p LEFT JOIN locations l ON l.id=p.location AND l.business_id=? WHERE shop=?",[$biz,$shop])[0];
  foreach($locations as &$loc)$loc['eligible']=(int)rows($registry,'SELECT COUNT(*) n FROM join_people WHERE shop=? AND location=? AND subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL',[$shop,$loc['id']])[0]['n'];
  $used=(int)(rows($registry,'SELECT attempts FROM campaign_tests WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['attempts']??0);
- reply(200,compact('locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
+ reply(200,compact('brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
 }
 $draft=$id!==''?(rows($registry,'SELECT id,subject,body,location_id,revision FROM campaign_drafts WHERE shop=? AND id=?',[$shop,$id])[0]??null):null;
 if(!$draft&&($id!==''||$action!=='save'))reply(404,['error'=>'missing_draft']);
+if($draft){
+ $stored=rows($registry,'SELECT design FROM campaign_designs WHERE shop=? AND id=?',[$shop,$id])[0]['design']??'{}';
+ $draft+=campaignDesign(json_decode($stored,true,8,JSON_THROW_ON_ERROR));
+ $draft['revision']=(int)$draft['revision'];
+}
 if($action==='get')reply(200,$draft);
 if($draft&&(int)$draft['revision']!==($in['revision']??null))reply(409,['error'=>'changed']);
 if($action==='save'){
  $subject=$in['subject']??null;$body=$in['body']??null;$loc=$in['location_id']??null;
  if(!is_string($subject)||!is_string($body)||trim($subject)===''||trim($body)===''||preg_match('/[[:cntrl:]]/',$subject)||!preg_match('/^.{1,140}$/usD',$subject)||!preg_match('/^.{1,5000}$/usD',$body)||($loc!==''&&!in_array($loc,array_column($locations,'id'),true)))reply(422,['error'=>'check_draft']);
+ try{$design=campaignDesign($in+($draft?:[]));}catch(InvalidArgumentException $e){reply(422,['error'=>'check_draft']);}
+ $registry->beginTransaction();
  if($draft){
   $st=$registry->prepare('UPDATE campaign_drafts SET subject=?,body=?,location_id=?,revision=revision+1,changed=UTC_TIMESTAMP() WHERE shop=? AND id=? AND revision=?');
   $st->execute([$subject,$body,$loc,$shop,$id,$in['revision']]);
@@ -37,17 +47,22 @@ if($action==='save'){
   $id=bin2hex(random_bytes(16));
   $registry->prepare('INSERT INTO campaign_drafts VALUES(?,?,1,?,?,?,UTC_TIMESTAMP())')->execute([$shop,$id,$subject,$body,$loc]);
  }
+ $registry->prepare('INSERT INTO campaign_designs(shop,id,design) VALUES(?,?,?) ON DUPLICATE KEY UPDATE design=?')->execute([$shop,$id,json_encode($design),json_encode($design)]);
+ $registry->commit();
  reply(200,['id'=>$id,'revision'=>$draft?(int)$draft['revision']+1:1]);
 }
 if(!$target||$target!==($in['target']??null))reply(403,['error'=>'test_address']);
 require_once $private.'signup-smtp.php';
 $mail=signupMailer();
 $mail->addAddress($target);
-$mail->Subject='[TEST] '.$draft['subject'];
-$mail->Body=$user['business_name']."\n\n".$draft['body']."\n\nTest preview only. No customers were emailed.";
-$registry->prepare('INSERT INTO campaign_tests VALUES(?,UTC_DATE(),0) ON DUPLICATE KEY UPDATE attempts=attempts')->execute([$shop]);
-$st=$registry->prepare('UPDATE campaign_tests SET attempts=attempts+1 WHERE shop=? AND day_utc=UTC_DATE() AND attempts<10');
-$st->execute([$shop]);
+composeCampaign($mail,$user['business_name'],$draft,$brand);
+$day=rows($registry,'SELECT UTC_DATE() AS today')[0]['today'];
+$registry->prepare('INSERT INTO campaign_tests VALUES(?,?,0) ON DUPLICATE KEY UPDATE attempts=attempts')->execute([$shop,$day]);
+$st=$registry->prepare('UPDATE campaign_tests SET attempts=attempts+1 WHERE shop=? AND day_utc=? AND attempts<10');
+$st->execute([$shop,$day]);
 if(!$st->rowCount())reply(429,['error'=>'test_limit']);
 try{if(!$mail->send())throw new RuntimeException();}catch(Throwable $e){reply(502,['error'=>'test_failed']);}
+try{
+ $registry->prepare('INSERT INTO campaign_accepted VALUES(?,?,1) ON DUPLICATE KEY UPDATE total=total+1')->execute([$shop,$day]);
+}catch(Throwable $e){error_log('Campaign test accepted but counter unavailable');}
 reply(200,['accepted'=>true]);

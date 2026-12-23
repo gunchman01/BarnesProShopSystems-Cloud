@@ -16,13 +16,14 @@ GRANT SELECT,INSERT,UPDATE,CREATE,ALTER,REFERENCES ON barnesps_shop01.* TO 'barn
 SQL
 MYSQL_PWD=root mysql -uroot barnesps_management < production/join.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/campaigns.sql
+MYSQL_PWD=root mysql -uroot barnesps_management < production/branding.sql
 tmp=$(mktemp -d)
 cp -r downloads "$tmp/"
 cp -r licensing/* "$tmp/"
 cp -r production/join "$tmp/public_html/"
-cp production/campaigns.php "$tmp/barnes-private/"
+cp production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
 echo '<?php return ["xframes"=>"test@example.org"];' > "$tmp/barnes-private/campaign-test.php"
-echo '<?php function signupMailer(){return new class {public $Subject,$Body;function addAddress($v){if($v!=="test@example.org")throw new Exception();}function send(){return str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
+echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addAddress($v){if($v!=="test@example.org")throw new Exception();}function send(){return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
 cp production/registrations.php "$tmp/barnes-private/"
 cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
@@ -170,13 +171,16 @@ assert shop(b,'campaigns',dict(action='list'),t2)==403
 assert campaign('list')['target']=='test@example.org'
 draft=dict(subject='New release',body='Preview',location_id='sheridan')
 assert campaign('save',**dict(draft,location_id='main'))==422
-saved=campaign('save',**draft)
+assert campaign('save',**draft,button='Go',url='javascript:bad')==422
+saved=campaign('save',**draft,banner='League night',button='More',url='https://example.org')
+assert campaign('get',**saved)['banner']=='League night'
 assert campaign('get',**saved)['subject']=='New release'
 updated=campaign('save',**draft,**saved)
 assert campaign('save',**draft,**saved)==409
 assert campaign('test',target='wrong@example.org',**updated)==403
 for _ in range(10):assert campaign('test',target='test@example.org',**updated)['accepted']
 assert campaign('test',target='test@example.org',**updated)==429
+assert campaign('list')['accepted']==10
 assert campaign('send',**updated)==400
 print('Campaign draft, entitlement, recipient restriction and quota tests passed')
 def visit(path,body=None,status=200):
