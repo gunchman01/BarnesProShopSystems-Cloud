@@ -14,9 +14,11 @@ CREATE USER 'barnesps_shop01'@'localhost' IDENTIFIED BY '$shop01';
 GRANT SELECT,INSERT,UPDATE,CREATE,ALTER ON barnesps_xframes.* TO 'barnesps_xframes'@'localhost';
 GRANT SELECT,INSERT,UPDATE,CREATE,ALTER,REFERENCES ON barnesps_shop01.* TO 'barnesps_shop01'@'localhost';
 SQL
+MYSQL_PWD=root mysql -uroot barnesps_management < production/join.sql
 tmp=$(mktemp -d)
 cp -r downloads "$tmp/"
 cp -r licensing/* "$tmp/"
+cp -r production/join "$tmp/public_html/"
 cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
 echo '<?php return ["barnesps_xframes"=>getenv("barnesps_xframes"),"barnesps_shop01"=>getenv("shop01")];' > "$tmp/barnes-private/shops.php"
@@ -45,8 +47,9 @@ JS
 for f in */*.php;do php -l "$f";done
 export testkey=$(openssl rand -hex 32)
 echo '<?php return ["password"=>getenv("barnesps_management"),"seed"=>hash("sha256","ci only"),"admin_hash"=>hash("sha256",getenv("testkey"))];' > barnes-private/license-config.php
-echo '<?php $_SERVER["HTTPS"]="on";if(str_starts_with($_SERVER["REQUEST_URI"],"/shop.php")){require "shop.php";exit;} require str_starts_with($_SERVER["REQUEST_URI"],"/license.php")?"license.php":"index.php";' > router.php
-(cd public_html && exec php -S 127.0.0.1:18992 ../router.php) >log 2>&1 &
+echo '<?php $_SERVER["HTTPS"]="on";if(str_starts_with($_SERVER["REQUEST_URI"],"/join/")){require "join/index.php";exit;}if(str_starts_with($_SERVER["REQUEST_URI"],"/shop.php")){require "shop.php";exit;} require str_starts_with($_SERVER["REQUEST_URI"],"/license.php")?"license.php":"index.php";' > router.php
+echo '#!/bin/sh' > capture; echo 'cat >> ../mail.log' >> capture; chmod +x capture
+(cd public_html && exec php -d sendmail_path="$tmp/capture" -S 127.0.0.1:18992 ../router.php) >log 2>&1 &
 pid=$!
 mkdir -p downloads/barnes-private/installers/0.6.0-beta.9
 printf 'demo' > downloads/barnes-private/installers/0.6.0-beta.9/XFrames-Setup.exe
@@ -151,6 +154,43 @@ b=enroll(2,'barnesps_shop01',2,'main')
 assert shop(a,device=t2)==403 and shop(b)==403
 assert shop(b,'stock',[],t2)==403
 assert shop(b,device=t2)['business_id']=='shop-2'
+assert 'Changes saved' in post('joinPage',slug='xframes',live=1)
+assert 'Check unique' in second('joinPage',slug='xframes',live=1)
+assert 'Changes saved' in second('joinPage',slug='second',live=1)
+assert shop(a)['signup']['slug']=='xframes'
+assert shop(b,'branding',dict(welcome='Test shop'),t2)['saved']
+assert shop(b,'branding',dict(website='javascript:alert(1)'),t2)==400
+def visit(path,body=None,status=200):
+ try:r=u.urlopen(u.Request(url+'join/?path='+path,None if body is None else p.urlencode(body).encode()))
+ except u.HTTPError as e:r=e
+ assert r.status==status,(r.status,status,r.read()[:140])
+ return r.read().decode()
+def dbq(sql):
+ return subprocess.check_output(['mysql','-N','-uroot','barnesps_management','-e',sql],env=dict(os.environ,MYSQL_PWD='root')).decode().strip()
+visit('second/sheridan',status=403)
+assert 'Test shop' in visit('second/main')
+visit('second/main',dict(email='test@example.org'))
+ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
+visit('xframes/main&key='+ticket1,status=410)
+visit('second&key='+ticket1,status=410)
+target='second/main&key='+ticket1
+visit(target)
+assert dbq('SELECT COUNT(*) FROM barnesps_shop01.customers')=='0'
+form1=dict(first='Example',last='Tester',location='sheridan',promo='yes')
+visit(target,form1)
+visit(target,form1,410)
+assert dbq('SELECT location,subscribed FROM join_people WHERE shop=2')=='main\t1'
+assert len(shop(b,'snapshot',device=t2)['records'])==1 and not shop(a,'snapshot')['records']
+visit('second&leave=1',dict(email='test@example.org'))
+ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
+visit('second&key='+ticket1,{})
+assert dbq('SELECT subscribed FROM join_people WHERE shop=2')=='0'
+visit('second/main',dict(email='other@example.org'))
+ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
+visit('second/main&key='+ticket1,dict(first='Example',last='Tester'))
+assert dbq('SELECT SUM(review),SUM(subscribed) FROM join_people WHERE shop=2')=='1\t0'
+dbq("DELETE FROM barnesps_shop01.change_log WHERE device_id='online-signup'; DELETE FROM barnesps_shop01.customers WHERE source_id LIKE 'join:%';")
+print('Verified shop signup isolation, replay, duplicate review, sync and opt-out')
 for staff,device,name in [(a,token,'First'),(b,t2,'Second')]:
  data=dict(entity='customer',id='same',base=0,mutation='same',fields=dict(full_name=name))
  assert shop(staff,'save',data,device)['revision']==1

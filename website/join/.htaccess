@@ -1,0 +1,2 @@
+RewriteEngine On
+RewriteRule ^([a-z0-9-]+(?:/[a-z0-9-]+)?)/?$ https://api.barnesproshopsystems.com/join/?path=$1 [R=302,L]

@@ -20,8 +20,8 @@ set_exception_handler(static function(Throwable $e): void {
 });
 if(!in_array($_SERVER['HTTPS']??'',['1','on'],true))reply(403,['error'=>'https_required']);
 $route=$_GET['resource']??'';
-$write=in_array($route,['save','stock'],true);
-if(!in_array($route,['session','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
+$write=in_array($route,['save','stock','branding'],true);
+if(!in_array($route,['session','branding','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
 if($_SERVER['REQUEST_METHOD']!==($write?'POST':'GET'))reply(405,['error'=>'method']);
 $device=$_SERVER['HTTP_X_BPS_DEVICE']??'';
 $staff=$_SERVER['HTTP_X_BPS_STAFF']??'';
@@ -54,6 +54,17 @@ if($write&&!$writes)reply(403,['error'=>'write_disabled']);
 if($write&&!rows($db,'SELECT singleton FROM sync_lock WHERE singleton=1 FOR UPDATE'))reply(503,['error'=>'lock_missing']);
 verifyTenant($db,$user['business_id']);
 if(!rows($db,'SELECT id FROM shop_employees WHERE id=? AND device=?',[$user['staff_id'],$user['device_id']]))reply(403,['error'=>'access_denied']);
+if(in_array($route,['session','branding'],true)){
+ $page=rows($registry,'SELECT j.* FROM join_pages j JOIN cloud_shops c ON c.shop=j.shop AND c.business_id=j.business WHERE j.business=? AND j.enabled=1',[$user['business_id']])[0]??null;
+ if($route==='branding'){
+  if(!$page)reply(403,['error'=>'disabled']);
+  require $private.'join-brand.php';
+  try{$brand=branding(json_decode(file_get_contents('php://input',false,null,0,4096),true,8,JSON_THROW_ON_ERROR));}catch(Throwable $e){reply(400,['error'=>'invalid_brand']);}
+  $registry->prepare('UPDATE join_pages SET brand=? WHERE shop=? AND enabled=1')->execute([json_encode($brand),$page['shop']]);
+  reply(200,['saved'=>true]);
+ }
+ if($page)$user['signup']=['slug'=>$page['slug'],'brand'=>json_decode($page['brand'],true)];
+}
 if($route==='session'){
  // Only a successfully authenticated, unexpired pair can refresh its own lease.
  $renew=$registry->prepare("UPDATE cloud_access SET expires=UTC_TIMESTAMP()+INTERVAL 30 DAY WHERE device=? AND staff_id=? AND staff_hash=? AND expires>UTC_TIMESTAMP() AND expires<UTC_TIMESTAMP()+INTERVAL 29 DAY");

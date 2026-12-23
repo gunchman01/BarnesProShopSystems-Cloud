@@ -7,6 +7,7 @@ if($onboard)require dirname(__DIR__).'/barnes-private/onboard.php';
 $backups=$onboard&&is_readable(dirname(__DIR__).'/barnes-private/backups.php');
 if($backups)require dirname(__DIR__).'/barnes-private/backups.php';
 require dirname(__DIR__).'/barnes-private/lifecycle.php';
+require dirname(__DIR__).'/barnes-private/join-brand.php';
 $today=gmdate('Y-m-d');
 $packages=['custom'=>['Custom',[],'',''],'core'=>['Core',[0,0,0],'24.99','249.99'],'professional'=>['Professional',[1,1,0],'44.99','449.99'],'complete'=>['Complete',[1,1,1],'59.99','599.99']];
 $cycles=['manual'=>'Manual / existing','trial'=>'30-day trial','monthly'=>'Monthly','annual'=>'Annual','founding'=>'Founding monthly'];
@@ -100,6 +101,24 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   if($onboard&&in_array($op,['provision','enableCloud','pauseCloud','assignCloud'],true)){
    if($op==='provision'&&query('SELECT shop FROM pilot_archive WHERE database_key=?',$_POST['database_key']??'')->fetchColumn())problem('Database reserved for a prior shop.');
    onboard($s,$op);
+  }elseif($op==='joinReviewed'){
+   query('UPDATE join_people SET review=0 WHERE shop=? AND email=?',$id,$_POST['email']);
+   audit($id,'Reviewed signup');
+  }elseif($op==='joinPage'){
+   $biz=query('SELECT business_id FROM cloud_shops WHERE shop=?',$id)->fetchColumn();
+   $slug=trim($_POST['slug']??'');
+   if(!$biz||strlen($slug)>54||!preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/D',$slug))problem('Choose a lowercase shop URL with optional hyphens.');
+   try{
+    $brand=json_encode(branding($_POST),JSON_THROW_ON_ERROR);
+    $existing=query('SELECT * FROM join_pages WHERE shop=?',$id)->fetch();
+    $live=(int)isset($_POST['live']);
+    if($existing){
+     if($existing['slug']!==$slug||$existing['business']!==$biz)problem('Shop URL or business mismatch.');
+     query('UPDATE join_pages SET enabled=?,brand=? WHERE shop=?',$live,$brand,$id);
+     if(!$live)query("DELETE FROM join_links WHERE shop=? AND purpose='join'",$id);
+    }else query('INSERT INTO join_pages(shop,business,slug,enabled,brand) VALUES(?,?,?,?,?)',$id,$biz,$slug,$live,$brand);
+    audit($id,'Updated online signup');
+   }catch(Throwable $err){problem('Check unique URL, text lengths and HTTPS links.');}
   }elseif($op==='save'){
    $seats=(int)($_POST['seats']??0);
    if($seats<max(1,$used)||$seats>100)problem('Check the device limit. Revoke unused keys first.');
@@ -213,7 +232,7 @@ if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC
 <label>Computer limit<input type="number" min="1" max="100" name="seats" value="<?=$s['seats']?>" required></label>
 <label>Last valid day · UTC<input type="date" name="expires" value="<?=e($s['expires'])?>"></label>
 <button>Save license</button></form>
-<?php if($onboard)require dirname(__DIR__).'/barnes-private/cloud-form.php';if($backups&&$link)backupPanel($id);?>
+<?php if($onboard)require dirname(__DIR__).'/barnes-private/cloud-form.php';if($onboard&&$link)require dirname(__DIR__).'/barnes-private/join-panel.php';if($backups&&$link)backupPanel($id);?>
 <details><summary>Computers &amp; activation keys</summary>
 <?php form('issue',$id)?><label>Computer label<input name="label" required placeholder="Front counter"></label><button>Issue one-time key</button></form>
 <?php foreach(query('SELECT *,issued>=UTC_TIMESTAMP()-INTERVAL 48 HOUR AS fresh FROM pilot_devices WHERE shop=? ORDER BY id DESC',$id) as $d):?>
