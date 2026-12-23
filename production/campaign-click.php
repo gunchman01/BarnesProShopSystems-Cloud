@@ -7,7 +7,7 @@ header('X-Robots-Tag: noindex, nofollow');
 header('Content-Type: text/plain; charset=utf-8');
 function unavailableLink():never{
     http_response_code(404);
-    exit('This test link is unavailable or has expired.');
+    exit('This link is unavailable or has expired.');
 }
 $token=$_GET['t']??null;
 if(!in_array($_SERVER['HTTPS']??'',['1','on'],true)
@@ -19,7 +19,7 @@ try{
     $cfg=require $private.'production.php';
     $db=new PDO('mysql:host=localhost;dbname=barnesps_management;charset=utf8mb4','barnesps_management',$cfg['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
     $hash=hash('sha256',$token,true);
-    $s=$db->prepare('SELECT destination FROM campaign_test_links WHERE token_hash=? AND created>UTC_TIMESTAMP()-INTERVAL 30 DAY AND accepted=1');
+    $s=$db->prepare('SELECT destination FROM campaign_test_links WHERE token_hash=? AND created>UTC_TIMESTAMP()-INTERVAL 30 DAY AND (accepted=1 OR EXISTS(SELECT 1 FROM campaign_delivery d WHERE d.shop=campaign_test_links.shop AND d.message_id=campaign_test_links.message_id))');
     $s->execute([$hash]);
     $url=$s->fetchColumn();
     if(!$url||!campaignUrl($url))unavailableLink();

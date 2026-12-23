@@ -26,11 +26,11 @@ function campaignBrand(?array $page):array {
     return $brand;
 }
 
-function composeCampaign($mail,string $name,array $draft,array $brand):void {
+function composeCampaign($mail,string $name,array $draft,array $brand,bool $live=false,bool $tracked=false):void {
     $e=static fn($s)=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
     $name=trim(preg_replace('/[[:cntrl:]]/',' ',$name))?:'Pro Shop';
     $mail->setFrom($mail->From,$name);
-    $mail->Subject='[TEST] '.$draft['subject'];
+    $mail->Subject=($live?'':'[TEST] ').$draft['subject'];
     $mail->isHTML(true);
     $d=campaignDesign($draft);
     $color=$brand['color'];
@@ -63,8 +63,8 @@ function composeCampaign($mail,string $name,array $draft,array $brand):void {
         $html.='<a style="color:#1954a5" href="'.$e($brand[$k]).'">'.$label.'</a> &nbsp; ';
         $plain[]=$label.' — '.$brand[$k];
     }
-    $note='Test preview only. No customers were emailed.';
+    $note=$live?'Advertisement from '.$e($name).'. You opted in through our signup page.'.($tracked?' Promotional links count clicks and expire in 30 days.':''):'Test preview only. No customers were emailed.';
     $mail->Body=$html.'<p>'.$note.'</p></div></div></body></html>';
-    $plain[]=$note;
+    $plain[]=html_entity_decode($note,ENT_QUOTES,'UTF-8');
     $mail->AltBody=implode("\n\n",$plain);
 }

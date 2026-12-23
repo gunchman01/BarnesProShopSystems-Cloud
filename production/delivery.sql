@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS campaign_reviews(
+ shop INT UNSIGNED NOT NULL,draft CHAR(32) NOT NULL,device VARCHAR(64) NOT NULL,
+ token_hash BINARY(32) NOT NULL,fingerprint BINARY(32) NOT NULL,expires DATETIME NOT NULL,
+ PRIMARY KEY(shop,draft,device)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS campaign_delivery(
+ shop INT UNSIGNED NOT NULL,draft CHAR(32) NOT NULL,revision INT UNSIGNED NOT NULL,
+ recipient VARCHAR(254) NOT NULL,subject VARCHAR(140) NOT NULL,
+ created DATETIME NOT NULL,state VARCHAR(16) NOT NULL, message_id CHAR(32) DEFAULT NULL,
+ PRIMARY KEY(shop,draft),INDEX(shop,created)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
