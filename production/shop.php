@@ -20,9 +20,9 @@ set_exception_handler(static function(Throwable $e): void {
 });
 if(!in_array($_SERVER['HTTPS']??'',['1','on'],true))reply(403,['error'=>'https_required']);
 $route=$_GET['resource']??'';
-$write=in_array($route,['save','stock','branding'],true);
-if(!in_array($route,['session','branding','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
-if($_SERVER['REQUEST_METHOD']!==($write?'POST':'GET'))reply(405,['error'=>'method']);
+$write=in_array($route,['save','stock','branding','decide'],true);
+if(!in_array($route,['registrations','decide','session','branding','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
+if($_SERVER['REQUEST_METHOD']!==(($write||$route==='registrations')?'POST':'GET'))reply(405,['error'=>'method']);
 $device=$_SERVER['HTTP_X_BPS_DEVICE']??'';
 $staff=$_SERVER['HTTP_X_BPS_STAFF']??'';
 foreach([$device,$staff] as $secret)if(!preg_match('/^[a-f0-9]{64}$/D',$secret))reply(401,['error'=>'credentials_required']);
@@ -33,7 +33,7 @@ if(empty($settings['password']))reply(503,['error'=>'unconfigured']);
 $writes=($settings['writes']??false)===true;
 $registry=new PDO('mysql:host=localhost;dbname=barnesps_management;charset=utf8mb4','barnesps_management',$settings['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
 $context=rows($registry,<<<'SQL'
-SELECT d.id device_id,b.id business_id,b.business_name,b.database_key,l.id location_id,l.location_name,a.staff_id,s.inventory
+SELECT d.shop,d.id device_id,b.id business_id,b.business_name,b.database_key,l.id location_id,l.location_name,a.staff_id,s.inventory
 FROM pilot_devices d JOIN pilot_shops s ON s.id=d.shop AND s.enabled=1 AND (s.expires IS NULL OR s.expires>=UTC_DATE())
 JOIN cloud_shops c ON c.shop=d.shop AND c.online=1
 JOIN businesses b ON b.id=c.business_id AND b.enabled=1
@@ -49,12 +49,19 @@ $db=tenant($user['database_key']);
 unset($user['database_key']);
 $user['device_id']=(string)$user['device_id'];
 $user['can_write']=(int)$writes;
+if($route==='decide'){
+ $registry->beginTransaction();
+ if(!rows($registry,'SELECT email FROM join_people WHERE shop=? AND review=1 FOR UPDATE',[$user['shop']]))reply(409,['error'=>'changed']);
+}
 $db->beginTransaction();
 if($write&&!$writes)reply(403,['error'=>'write_disabled']);
 if($write&&!rows($db,'SELECT singleton FROM sync_lock WHERE singleton=1 FOR UPDATE'))reply(503,['error'=>'lock_missing']);
 verifyTenant($db,$user['business_id']);
 if(!rows($db,'SELECT id FROM shop_employees WHERE id=? AND device=?',[$user['staff_id'],$user['device_id']]))reply(403,['error'=>'access_denied']);
+if(in_array($route,['registrations','decide'],true))require $private.'registrations.php';
 if(in_array($route,['session','branding'],true)){
+ $user['registration_count']=(int)rows($registry,'SELECT COUNT(*) n FROM join_people WHERE shop=? AND review=1',[$user['shop']])[0]['n'];
+ unset($user['shop']);
  $page=rows($registry,'SELECT j.* FROM join_pages j JOIN cloud_shops c ON c.shop=j.shop AND c.business_id=j.business WHERE j.business=? AND j.enabled=1',[$user['business_id']])[0]??null;
  if($route==='branding'){
   if(!$page)reply(403,['error'=>'disabled']);

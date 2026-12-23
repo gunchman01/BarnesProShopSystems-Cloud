@@ -19,6 +19,7 @@ tmp=$(mktemp -d)
 cp -r downloads "$tmp/"
 cp -r licensing/* "$tmp/"
 cp -r production/join "$tmp/public_html/"
+cp production/registrations.php "$tmp/barnes-private/"
 cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
 echo '<?php return ["barnesps_xframes"=>getenv("barnesps_xframes"),"barnesps_shop01"=>getenv("shop01")];' > "$tmp/barnes-private/shops.php"
@@ -194,6 +195,27 @@ visit('second/main',dict(email='other@example.org'))
 ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
 visit('second/main&key='+ticket1,dict(first='Example',last='Tester'))
 assert dbq('SELECT SUM(review),SUM(subscribed) FROM join_people WHERE shop=2')=='1\t0'
+def review(data,route='registrations'):return shop(b,route,data,t2)
+assert review({})['count']==1 and shop(a,'registrations',{})['count']==0
+addr='other@example.org'
+assert shop(a,'registrations',dict(email=addr))==409
+detail=review(dict(email=addr))
+match=detail['matches'][0]
+def decide(action,**kw):return review(dict(action=action,email=addr,version=detail['version'],**kw),'decide')
+assert decide('link',customer=match['id'],revision=55)==409
+assert decide('link',customer=match['id'],revision=1,fields=['email'])['saved']
+assert decide('dismiss')==409
+assert dbq("SELECT email FROM barnesps_shop01.customers") == addr
+assert dbq("SELECT subscribed FROM join_people WHERE email='other@example.org'")=='0'
+for action in ['dismiss','create']:
+ dbq("UPDATE join_people SET review=1,customer=NULL WHERE email='other@example.org'")
+ detail=review(dict(email=addr))
+ assert decide(action)['saved']
+ assert review({})['count']==0
+assert dbq('SELECT COUNT(*) FROM barnesps_shop01.customers')=='2'
+assert dbq('SELECT COUNT(*) FROM barnesps_shop01.change_log')=='3'
+print('Registration review tests passed')
+dbq("DELETE FROM barnesps_shop01.change_log")
 dbq("DELETE FROM barnesps_shop01.change_log WHERE device_id='online-signup'; DELETE FROM barnesps_shop01.customers WHERE source_id LIKE 'join:%';")
 print('Verified shop signup isolation, replay, duplicate review, sync and opt-out')
 for staff,device,name in [(a,token,'First'),(b,t2,'Second')]:
