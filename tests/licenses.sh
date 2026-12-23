@@ -33,6 +33,7 @@ cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
 echo '<?php return ["barnesps_xframes"=>getenv("barnesps_xframes"),"barnesps_shop01"=>getenv("shop01")];' > "$tmp/barnes-private/shops.php"
 echo '<?php return ["password"=>getenv("barnesps_management"),"writes"=>true];' > "$tmp/barnes-private/production.php"
+cp tests/meter-test.php "$tmp/"
 cd "$tmp"
 php barnes-private/nightly.php setup
 node - <<'JS'
@@ -173,6 +174,7 @@ assert shop(b,'branding',dict(website='javascript:alert(1)'),t2)==400
 def campaign(action,**kw):return shop(a,'campaigns',dict(action=action,**kw))
 assert shop(b,'campaigns',dict(action='list'),t2)==403
 assert campaign('list')['target']=='test@example.org'
+subprocess.run(["php","meter-test.php"],check=True)
 settings=dict(policy_revision=0,allow_ai=1,ai_day=5,ai_month=100,test_day=10,test_month=1,customer_day=0,customer_month=0)
 assert 'Marketing administration' in page
 assert 'Changes saved' in post('marketingPolicy',**settings)

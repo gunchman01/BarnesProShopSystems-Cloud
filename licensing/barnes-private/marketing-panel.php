@@ -28,7 +28,7 @@ function marketingPanel(int $shop,bool $licensed):void{
         foreach(['ai'=>'campaign_ai_usage','test'=>'campaign_tests'] as $k=>$table){
             $usage[$k]=query("SELECT COALESCE(SUM(IF(day_utc=UTC_DATE(),attempts,0)),0) today,COALESCE(SUM(attempts),0) mtd FROM $table WHERE shop=? AND day_utc BETWEEN ? AND UTC_DATE()",$shop,$since)->fetch();
         }
-        $meter=query('SELECT SUM(measured) n,SUM(fresh) f,SUM(cached) c,SUM(generated) g FROM campaign_meter WHERE shop=? AND day_utc BETWEEN ? AND UTC_DATE()',$shop,$since)->fetch();
+        $meter=query('SELECT SUM(measured) n,SUM(fresh) f,SUM(cached) c,SUM(output_count) g FROM campaign_meter WHERE shop=? AND day_utc BETWEEN ? AND UTC_DATE()',$shop,$since)->fetch();
         $estimate=($meter['f']*0.75+$meter['c']*0.075+$meter['g']*4.5)/1000000;
         $accepted=query('SELECT SUM(total) FROM campaign_accepted WHERE shop=? AND day_utc BETWEEN ? AND UTC_DATE()',$shop,$since)->fetchColumn();
         $drafts=query('SELECT COUNT(*) FROM campaign_drafts WHERE shop=?',$shop)->fetchColumn();

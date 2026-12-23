@@ -40,7 +40,7 @@ function recordCampaignUsage(PDO $db,int $shop,string $day,array $usage):void{
     $cached=min($input,max(0,(int)($usage['input_tokens_details']['cached_tokens']??0)));
     $output=max(0,(int)$usage['output_tokens']);
     try{
-        $db->prepare('INSERT INTO campaign_meter VALUES(?,?,1,?,?,?) ON DUPLICATE KEY UPDATE measured=measured+1,fresh=fresh+?,cached=cached+?,generated=generated+?')
+        $db->prepare('INSERT INTO campaign_meter VALUES(?,?,1,?,?,?) ON DUPLICATE KEY UPDATE measured=measured+1,fresh=fresh+?,cached=cached+?,output_count=output_count+?')
            ->execute([$shop,$day,$input-$cached,$cached,$output,$input-$cached,$cached,$output]);
     }catch(Throwable $e){error_log('AI token usage unavailable');}
 }
