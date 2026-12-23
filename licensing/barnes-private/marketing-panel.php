@@ -16,7 +16,7 @@ function marketingSave(int $shop):void{
     if($customer&&(!$limits['customer_day']||!$limits['customer_month']))problem('Enter positive customer email limits or turn permission off.');
     $args=[$ai,...array_values($limits),$customer,$shop];
     if($p)query('UPDATE campaign_policy SET ai_enabled=?,ai_day=?,ai_month=?,test_day=?,test_month=?,customer_day=?,customer_month=?,customer_allowed=?,revision=revision+1 WHERE shop=?',...$args);
-    else query('INSERT INTO campaign_policy(ai_enabled,ai_day,ai_month,test_day,test_month,customer_day,customer_month,customer_allowed,shop) VALUES(?,?,?,?,?,?,?,?)',...$args);
+    else query('INSERT INTO campaign_policy(ai_enabled,ai_day,ai_month,test_day,test_month,customer_day,customer_month,customer_allowed,shop) VALUES(?,?,?,?,?,?,?,?,?)',...$args);
     audit($shop,'Marketing settings updated');
 }
 
