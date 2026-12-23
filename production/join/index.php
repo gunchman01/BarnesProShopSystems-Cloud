@@ -110,6 +110,10 @@ if($post&&$link){
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=h($p['name'])?> · Customer signup</title>
 <style>
 *{box-sizing:border-box}body{--accent:<?=$brand['color']?>;margin:0;background:radial-gradient(ellipse at top,#153553,#07101f 72%);min-height:100vh;color:#f6faff;font:17px/1.5 system-ui;padding:6vh 16px}main{max-width:550px;margin:auto;background:#101f34;padding:clamp(20px,5vw,42px);border:1px solid #314965;border-top:5px solid var(--accent);border-radius:20px}small,p{color:#c5d4e8}small{letter-spacing:.1em;font-size:12px}h1{line-height:1.1;margin:.5em 0;font-size:clamp(29px,5vw,43px)}label{display:block;margin:16px 0}input,select,button{display:block;width:100%;background:#081527;border:1px solid #647993;padding:13px;color:white;border-radius:9px;font:inherit}button{background:#68ebd4;color:#05182c;font-weight:700;cursor:pointer;margin:18px 0}input[type=checkbox]{display:inline;width:auto;transform:scale(1.3);margin-right:8px}a{color:#79ebdc}img{max-width:100%;max-height:100px}#qr img{width:320px;max-height:none}aside{padding:14px;border-left:3px solid var(--accent);background:#192f48}footer{margin-top:32px;font-size:14px} @media print{body,main,p,small,aside{color:black;background:white;text-align:center;border:none}button,footer,a{display:none}}
+[hidden],input[type=hidden]{display:none!important}
+.steps{margin:24px 0 16px;padding-top:20px;border-top:1px solid #314965}
+.steps h2{margin:0;font-size:21px}.steps p{margin:8px 0;font-size:15px}
+.step{font-weight:700;color:#70ebd9;letter-spacing:.08em;font-size:12px}
 </style><main>
 <?php if($brand['logo']):?><img src="<?=h($brand['logo'])?>" alt=""><?php endif?>
 <small><?=h($places[$fixed]??'CUSTOMER SIGNUP')?></small>
@@ -119,8 +123,23 @@ if($post&&$link){
 <?php elseif(!$link&&isset($_GET['print'])):?><h2>Scan to join our customer list</h2><p><?=h($brand['offer'])?></p><div id="qr" data-url="<?=h($public)?>"></div><p><?=h($public)?></p><button id="print">Print sign</button><script src="qrcode.js"></script><script src="sign.js"></script>
 <?php else:?>
 <?php if(!$leave):?><p><?=h($brand['welcome']?:'Save your details with our pro shop for your next visit.')?></p><?php if($brand['offer']):?><aside><?=h($brand['offer'])?></aside><?php endif;endif?>
+<?php if(!$leave):?>
+<div class="steps">
+<?php if(!$link):?>
+<div class="step">STEP 1 OF 2</div>
+<h2>Verify your email</h2>
+<p>We’ll send you a link that works for 30 minutes. Open it to enter your name<?php if(!$fixed&&count($places)>1):?> and choose your preferred location<?php endif?>.</p>
+<?php if(!$fixed&&count($places)>1):?><p><strong>Locations</strong><br><?=h(implode(' · ',array_values($places)))?></p><?php endif?>
+<p>You can also add your phone number, birthday and bowling hand. You’ll choose whether to receive shop news and special offers.</p>
+<?php else:?>
+<div class="step">STEP 2 OF 2</div>
+<h2>Tell us about yourself</h2>
+<p>Registering with <strong><?=h($link['email'])?></strong></p>
+<?php endif?>
+</div>
+<?php else:?><h2>Unsubscribe from shop emails</h2><?php endif?>
 <form method="post">
-<?php if(!$link):?><label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254"></label><input hidden name="fax" tabindex="-1" autocomplete="off"><button><?=$leave?'Email my unsubscribe link':'Send my signup link'?></button>
+<?php if(!$link):?><label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254"></label><input type="hidden" name="fax" value=""><button><?=$leave?'Email my unsubscribe link':'Send my signup link'?></button>
 <?php elseif($leave):?><button>Confirm unsubscribe</button>
 <?php else:?><label>First name<input name="first" autocomplete="given-name" required></label><label>Last name<input name="last" autocomplete="family-name" required></label>
 <label>Phone (optional)<input type="tel" name="phone" autocomplete="tel"></label>
@@ -130,5 +149,5 @@ if($post&&$link){
 <label><input type="checkbox" name="promo" value="yes"> Send me news and special offers by email from <?=h($p['name'])?>. I can unsubscribe at any time.</label>
 <?php endif?><button>Complete registration</button><?php endif?></form>
 <?php endif?>
-<footer>Registration shares your details with this shop through Barnes ProShop Systems. Promotional emails are optional.<p><a href="?path=<?=h($p['slug'])?>&amp;leave=1">Unsubscribe</a>
+<footer>Your details go to <?=h($p['name'])?> through Barnes ProShop Systems.<p><a href="?path=<?=h($p['slug'])?>&amp;leave=1">Unsubscribe</a>
 <?php foreach(['website','facebook'] as $k)if($brand[$k]):?> · <a href="<?=h($brand[$k])?>"><?=ucfirst($k)?></a><?php endif?></p></footer></main></html>
