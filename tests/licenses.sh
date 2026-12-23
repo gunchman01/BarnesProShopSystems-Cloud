@@ -18,13 +18,15 @@ MYSQL_PWD=root mysql -uroot barnesps_management < production/join.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/campaigns.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/branding.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/assistant.sql
+MYSQL_PWD=root mysql -uroot barnesps_management < production/clicks.sql
 tmp=$(mktemp -d)
 cp -r downloads "$tmp/"
 cp -r licensing/* "$tmp/"
 cp -r production/join "$tmp/public_html/"
-cp production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
+cp production/campaign-click.php "$tmp/public_html/"
+cp production/campaign-links.php production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
 echo '<?php return ["xframes"=>"test@example.org"];' > "$tmp/barnes-private/campaign-test.php"
-echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addStringEmbeddedImage(...$v){if(!getimagesizefromstring($v[0]))throw new Exception();}function addAddress($v){if($v!=="test@example.org")throw new Exception();}function send(){return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
+echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addStringEmbeddedImage(...$v){if(!getimagesizefromstring($v[0]))throw new Exception();}function addAddress($v){if($v!=="test@example.org")throw new Exception();}function send(){file_put_contents(__DIR__."/test-email",$this->AltBody);return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
 cp production/registrations.php "$tmp/barnes-private/"
 cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
@@ -54,7 +56,7 @@ JS
 for f in */*.php;do php -l "$f";done
 export testkey=$(openssl rand -hex 32)
 echo '<?php return ["password"=>getenv("barnesps_management"),"seed"=>hash("sha256","ci only"),"admin_hash"=>hash("sha256",getenv("testkey"))];' > barnes-private/license-config.php
-echo '<?php $_SERVER["HTTPS"]="on";if(str_starts_with($_SERVER["REQUEST_URI"],"/join/")){require "join/index.php";exit;}if(str_starts_with($_SERVER["REQUEST_URI"],"/shop.php")){require "shop.php";exit;} require str_starts_with($_SERVER["REQUEST_URI"],"/license.php")?"license.php":"index.php";' > router.php
+echo '<?php $_SERVER["HTTPS"]="on";if(str_starts_with($_SERVER["REQUEST_URI"],"/join/")){require "join/index.php";exit;}if(str_starts_with($_SERVER["REQUEST_URI"],"/campaign-click.php")){require "campaign-click.php";exit;}if(str_starts_with($_SERVER["REQUEST_URI"],"/shop.php")){require "shop.php";exit;} require str_starts_with($_SERVER["REQUEST_URI"],"/license.php")?"license.php":"index.php";' > router.php
 echo '#!/bin/sh' > capture; echo 'cat >> ../mail.log' >> capture; chmod +x capture
 (cd public_html && exec php -d sendmail_path="$tmp/capture" -S 127.0.0.1:18992 ../router.php) >log 2>&1 &
 pid=$!
@@ -184,7 +186,28 @@ assert campaign('save',**draft,**saved)==409
 assert campaign('get',**updated)['photo']==jpeg
 assert campaign('save',**draft,**updated,image='https://example.org/ball.jpg')==422
 assert campaign('test',target='wrong@example.org',**updated)==403
-for _ in range(10):assert campaign('test',target='test@example.org',**updated)['accepted']
+assert campaign('test',target='test@example.org',**updated)['accepted']
+assert 'campaign-click.php' not in open('barnes-private/test-email').read()
+assert campaign('test',track=True,target='test@example.org',**updated)['accepted']
+text=open('barnes-private/test-email').read()
+path=re.search(r'campaign-click.php[?]t=[a-f0-9]{48}',text).group()
+import http.client
+def hit(suffix='',method='GET',headers={}):
+ h=http.client.HTTPConnection('127.0.0.1',18992,timeout=3)
+ h.request(method,'/'+path+suffix,headers=headers)
+ r=h.getresponse()
+ result=r.status,r.getheader('Location')
+ h.close()
+ return result
+assert hit('&url=x')[0]==404
+assert hit(method='HEAD')[0]==302
+assert hit(headers={'Sec-Purpose':'prefetch'})[0]==302
+assert int(campaign('report',**updated)['totals']['clicks'])==0
+assert hit()==(302,'https://example.org')
+assert hit()==(302,'https://example.org')
+report=campaign('report',**updated)
+assert int(report['totals']['engaged'])==1 and int(report['links'][0]['clicks'])==2
+for _ in range(8):assert campaign('test',target='test@example.org',**updated)['accepted']
 assert campaign('test',target='test@example.org',**updated)==429
 assert campaign('list')['accepted']==10
 assert campaign('send',**updated)==400

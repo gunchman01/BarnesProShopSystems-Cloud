@@ -7,7 +7,7 @@ $shop=(int)$user['shop'];
 $biz=$user['business_id'];
 $in=json_decode(file_get_contents('php://input',false,null,0,380000),true);
 $action=$in['action']??'';
-if(!in_array($action,['list','get','save','test','write'],true))reply(400,['error'=>'invalid_action']);
+if(!in_array($action,['list','get','report','save','test','write'],true))reply(400,['error'=>'invalid_action']);
 if(!$writes&&in_array($action,['save','test','write'],true))reply(403,['error'=>'write_disabled']);
 require_once $private.'campaign-assistant.php';
 [$aiKey,$aiLimit]=campaignAllowance($private,$biz);
@@ -27,10 +27,12 @@ if($action==='list'){
  $stats=rows($registry,"SELECT COUNT(CASE WHEN subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL AND l.enabled=1 THEN 1 END) eligible,COUNT(CASE WHEN subscribed=1 THEN 1 END) subscribed,COUNT(CASE WHEN subscribed=0 AND removed IS NOT NULL THEN 1 END) unsubscribed FROM join_people p LEFT JOIN locations l ON l.id=p.location AND l.business_id=? WHERE shop=?",[$biz,$shop])[0];
  foreach($locations as &$loc)$loc['eligible']=(int)rows($registry,'SELECT COUNT(*) n FROM join_people WHERE shop=? AND location=? AND subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL',[$shop,$loc['id']])[0]['n'];
  $used=(int)(rows($registry,'SELECT attempts FROM campaign_tests WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['attempts']??0);
- reply(200,compact('aiLimit','aiUsed','brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
+ reply(200,['tracking'=>true]+compact('aiLimit','aiUsed','brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
 }
 $draft=$id!==''?(rows($registry,'SELECT id,subject,body,location_id,revision FROM campaign_drafts WHERE shop=? AND id=?',[$shop,$id])[0]??null):null;
 if(!$draft&&($id!==''||$action!=='save'))reply(404,['error'=>'missing_draft']);
+require_once $private.'campaign-links.php';
+if($action==='report')reply(200,testLinkReport($registry,$shop,$id));
 if($draft){
  $draft['photo']=rows($registry,'SELECT jpg FROM campaign_photos WHERE shop=? AND id=?',[$shop,$id])[0]['jpg']??'';
  $stored=rows($registry,'SELECT design FROM campaign_designs WHERE shop=? AND id=?',[$shop,$id])[0]['design']??'{}';
@@ -67,13 +69,25 @@ if(!$target||$target!==($in['target']??null))reply(403,['error'=>'test_address']
 require_once $private.'signup-smtp.php';
 $mail=signupMailer();
 $mail->addAddress($target);
-composeCampaign($mail,$user['business_name'],$draft,$brand);
+
 $day=rows($registry,'SELECT UTC_DATE() AS today')[0]['today'];
 $registry->prepare('INSERT INTO campaign_tests VALUES(?,?,0) ON DUPLICATE KEY UPDATE attempts=attempts')->execute([$shop,$day]);
 $st=$registry->prepare('UPDATE campaign_tests SET attempts=attempts+1 WHERE shop=? AND day_utc=? AND attempts<10');
 $st->execute([$shop,$day]);
 if(!$st->rowCount())reply(429,['error'=>'test_limit']);
+$tracking=($in['track']??false)===true;
+if($tracking)$message=trackTestLinks($registry,$shop,$draft,$brand);
+composeCampaign($mail,$user['business_name'],$draft,$brand);
+if($tracking){
+ $note='Button, website and Facebook test links count visits for 30 days.';
+ $mail->Body=str_replace('</body>','<p style="text-align:center;font-size:13px">'.$note.'</p></body>',$mail->Body);
+ $mail->AltBody.="\n".$note;
+}
 try{if(!$mail->send())throw new RuntimeException();}catch(Throwable $e){reply(502,['error'=>'test_failed']);}
+if($tracking){
+ try{$registry->prepare('UPDATE campaign_test_links SET accepted=1 WHERE shop=? AND message_id=?')->execute([$shop,$message]);}
+ catch(Throwable $e){reply(200,['accepted'=>true,'trackingFailed'=>true]);}
+}
 try{
  $registry->prepare('INSERT INTO campaign_accepted VALUES(?,?,1) ON DUPLICATE KEY UPDATE total=total+1')->execute([$shop,$day]);
 }catch(Throwable $e){error_log('Campaign test accepted but counter unavailable');}
