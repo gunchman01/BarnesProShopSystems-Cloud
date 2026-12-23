@@ -5,10 +5,13 @@ $db->commit();
 require_once $private.'campaign-email.php';
 $shop=(int)$user['shop'];
 $biz=$user['business_id'];
-$in=json_decode(file_get_contents('php://input',false,null,0,48000),true);
+$in=json_decode(file_get_contents('php://input',false,null,0,380000),true);
 $action=$in['action']??'';
-if(!in_array($action,['list','get','save','test'],true))reply(400,['error'=>'invalid_action']);
-if(!$writes&&in_array($action,['save','test'],true))reply(403,['error'=>'write_disabled']);
+if(!in_array($action,['list','get','save','test','write'],true))reply(400,['error'=>'invalid_action']);
+if(!$writes&&in_array($action,['save','test','write'],true))reply(403,['error'=>'write_disabled']);
+require_once $private.'campaign-assistant.php';
+[$aiKey,$aiLimit]=campaignAllowance($private,$biz);
+if($action==='write')writeCampaign($registry,$shop,$user['business_name'],$aiKey,$aiLimit,$in['brief']??null);
 $file=$private.'campaign-test.php';
 $targets=is_readable($file)?require $file:[];
 $target=$targets[$biz]??'';
@@ -18,16 +21,18 @@ $id=$in['id']??'';
 if(!is_string($id)||($id!==''&&!preg_match('/^[a-f0-9]{32}$/D',$id)))reply(400,['error'=>'invalid_id']);
 $brand=campaignBrand(rows($registry,'SELECT brand,slug FROM join_pages WHERE shop=? AND business=? AND enabled=1',[$shop,$biz])[0]??null);
 if($action==='list'){
+ $aiUsed=(int)(rows($registry,'SELECT attempts FROM campaign_ai_usage WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['attempts']??0);
  $accepted=(int)(rows($registry,'SELECT total FROM campaign_accepted WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['total']??0);
  $drafts=rows($registry,'SELECT id,subject,location_id,changed FROM campaign_drafts WHERE shop=? ORDER BY changed DESC,id LIMIT 100',[$shop]);
  $stats=rows($registry,"SELECT COUNT(CASE WHEN subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL AND l.enabled=1 THEN 1 END) eligible,COUNT(CASE WHEN subscribed=1 THEN 1 END) subscribed,COUNT(CASE WHEN subscribed=0 AND removed IS NOT NULL THEN 1 END) unsubscribed FROM join_people p LEFT JOIN locations l ON l.id=p.location AND l.business_id=? WHERE shop=?",[$biz,$shop])[0];
  foreach($locations as &$loc)$loc['eligible']=(int)rows($registry,'SELECT COUNT(*) n FROM join_people WHERE shop=? AND location=? AND subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL',[$shop,$loc['id']])[0]['n'];
  $used=(int)(rows($registry,'SELECT attempts FROM campaign_tests WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['attempts']??0);
- reply(200,compact('brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
+ reply(200,compact('aiLimit','aiUsed','brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
 }
 $draft=$id!==''?(rows($registry,'SELECT id,subject,body,location_id,revision FROM campaign_drafts WHERE shop=? AND id=?',[$shop,$id])[0]??null):null;
 if(!$draft&&($id!==''||$action!=='save'))reply(404,['error'=>'missing_draft']);
 if($draft){
+ $draft['photo']=rows($registry,'SELECT jpg FROM campaign_photos WHERE shop=? AND id=?',[$shop,$id])[0]['jpg']??'';
  $stored=rows($registry,'SELECT design FROM campaign_designs WHERE shop=? AND id=?',[$shop,$id])[0]['design']??'{}';
  $draft+=campaignDesign(json_decode($stored,true,8,JSON_THROW_ON_ERROR));
  $draft['revision']=(int)$draft['revision'];
@@ -38,6 +43,8 @@ if($action==='save'){
  $subject=$in['subject']??null;$body=$in['body']??null;$loc=$in['location_id']??null;
  if(!is_string($subject)||!is_string($body)||trim($subject)===''||trim($body)===''||preg_match('/[[:cntrl:]]/',$subject)||!preg_match('/^.{1,140}$/usD',$subject)||!preg_match('/^.{1,5000}$/usD',$body)||($loc!==''&&!in_array($loc,array_column($locations,'id'),true)))reply(422,['error'=>'check_draft']);
  try{$design=campaignDesign($in+($draft?:[]));}catch(InvalidArgumentException $e){reply(422,['error'=>'check_draft']);}
+ $photo=$in['photo']??($draft['photo']??'');
+ if(!validCampaignPhoto($photo)||($photo!==''&&$design['image']!==''))reply(422,['error'=>'bad_photo']);
  $registry->beginTransaction();
  if($draft){
   $st=$registry->prepare('UPDATE campaign_drafts SET subject=?,body=?,location_id=?,revision=revision+1,changed=UTC_TIMESTAMP() WHERE shop=? AND id=? AND revision=?');
@@ -48,6 +55,11 @@ if($action==='save'){
   $registry->prepare('INSERT INTO campaign_drafts VALUES(?,?,1,?,?,?,UTC_TIMESTAMP())')->execute([$shop,$id,$subject,$body,$loc]);
  }
  $registry->prepare('INSERT INTO campaign_designs(shop,id,design) VALUES(?,?,?) ON DUPLICATE KEY UPDATE design=?')->execute([$shop,$id,json_encode($design),json_encode($design)]);
+ if($photo!==''){
+  $registry->prepare('INSERT INTO campaign_photos VALUES(?,?,?) ON DUPLICATE KEY UPDATE jpg=?')->execute([$shop,$id,$photo,$photo]);
+ }else{
+  $registry->prepare('DELETE FROM campaign_photos WHERE shop=? AND id=?')->execute([$shop,$id]);
+ }
  $registry->commit();
  reply(200,['id'=>$id,'revision'=>$draft?(int)$draft['revision']+1:1]);
 }

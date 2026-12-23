@@ -42,6 +42,10 @@ function composeCampaign($mail,string $name,array $draft,array $brand):void {
         $html.='<div style="padding:14px 24px;background:#eaf1fa;border-left:6px solid '.$color.'"><strong>'.$e($d['banner']).'</strong></div>';
         $plain[]=$d['banner'];
     }
+    if(!empty($draft['photo'])){
+        $mail->addStringEmbeddedImage(base64_decode($draft['photo'],true),'featured@barnesproshopsystems.com','featured.jpg','base64','image/jpeg');
+        $d['image']='cid:featured@barnesproshopsystems.com';
+    }
     if($d['image']){
         $html.='<img width="600" style="width:100%;height:auto;display:block" src="'.$e($d['image']).'" alt="'.$e($d['alt']).'">';
         $plain[]=$d['alt'];
