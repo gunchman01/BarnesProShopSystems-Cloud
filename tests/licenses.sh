@@ -24,7 +24,7 @@ cp -r licensing/* "$tmp/"
 cp -r production/join "$tmp/public_html/"
 cp production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
 echo '<?php return ["xframes"=>"test@example.org"];' > "$tmp/barnes-private/campaign-test.php"
-echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addAddress($v){if($v!=="test@example.org")throw new Exception();}function send(){return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
+echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addStringEmbeddedImage(...$v){if(!getimagesizefromstring($v[0]))throw new Exception();}function addAddress($v){if($v!=="test@example.org")throw new Exception();}function send(){return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
 cp production/registrations.php "$tmp/barnes-private/"
 cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
@@ -175,16 +175,21 @@ assert campaign('save',**dict(draft,location_id='main'))==422
 assert campaign('write',brief='A shop event')==403
 assert campaign('save',**draft,photo='not an image')==422
 assert campaign('save',**draft,button='Go',url='javascript:bad')==422
-saved=campaign('save',**draft,banner='League night',button='More',url='https://example.org')
+jpeg='/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAA8ADwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDw6iiivuTmCiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKAP//Z'
+saved=campaign('save',**draft,photo=jpeg,banner='League night',button='More',url='https://example.org')
 assert campaign('get',**saved)['banner']=='League night'
 assert campaign('get',**saved)['subject']=='New release'
 updated=campaign('save',**draft,**saved)
 assert campaign('save',**draft,**saved)==409
+assert campaign('get',**updated)['photo']==jpeg
+assert campaign('save',**draft,**updated,image='https://example.org/ball.jpg')==422
 assert campaign('test',target='wrong@example.org',**updated)==403
 for _ in range(10):assert campaign('test',target='test@example.org',**updated)['accepted']
 assert campaign('test',target='test@example.org',**updated)==429
 assert campaign('list')['accepted']==10
 assert campaign('send',**updated)==400
+clean=campaign('save',**draft,**updated,photo='')
+assert campaign('get',**clean)['photo']==''
 print('Campaign draft, entitlement, recipient restriction and quota tests passed')
 def visit(path,body=None,status=200):
  try:r=u.urlopen(u.Request(url+'join/?path='+path,None if body is None else p.urlencode(body).encode()))
