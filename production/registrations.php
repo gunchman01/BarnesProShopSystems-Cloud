@@ -3,7 +3,7 @@ declare(strict_types=1);
 // Called by shop.php after license, device, employee and tenant checks.
 if(!isset($user,$registry,$db,$route))exit;
 $shop=$user['shop'];
-$input=json_decode(file_get_contents('php://input',false,null,0,4096),true);
+$input=$decision??json_decode(file_get_contents('php://input',false,null,0,4096),true);
 if(!is_array($input))reply(400,['error'=>'invalid_request']);
 $decide=$route==='decide';
 $email=$input['email']??'';

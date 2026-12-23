@@ -50,8 +50,10 @@ unset($user['database_key']);
 $user['device_id']=(string)$user['device_id'];
 $user['can_write']=(int)$writes;
 if($route==='decide'){
+ $decision=json_decode(file_get_contents('php://input',false,null,0,4096),true);
+ if(!is_string($decision['email']??null)||strlen($decision['email'])>254)reply(400,['error'=>'invalid_email']);
  $registry->beginTransaction();
- if(!rows($registry,'SELECT email FROM join_people WHERE shop=? AND review=1 FOR UPDATE',[$user['shop']]))reply(409,['error'=>'changed']);
+ if(!rows($registry,'SELECT email FROM join_people WHERE shop=? AND email=? AND review=1 FOR UPDATE',[$user['shop'],$decision['email']]))reply(409,['error'=>'changed']);
 }
 $db->beginTransaction();
 if($write&&!$writes)reply(403,['error'=>'write_disabled']);
