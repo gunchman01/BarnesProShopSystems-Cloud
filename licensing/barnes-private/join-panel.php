@@ -5,6 +5,7 @@ $b=branding(json_decode($p['brand']??'{}',true));
 <details><summary>Customer signup · <?=!empty($p['enabled'])?'Enabled':'Off'?></summary>
 <?php form('joinPage',$id)?>
 <label>Shop URL ending (permanent so printed codes stay valid)<input name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="54" required value="<?=e($p['slug']??'')?>" <?=$p?'readonly':''?>></label>
+<label>Email subscriber limit (0 for unlimited)<input name="maxSubscribers" required type="number" min="0" max="1000000" value="<?=(int)($p['subscriber_limit']??0)?>"></label>
 <label><input type="checkbox" name="live" <?=!empty($p['enabled'])?'checked':''?>> Enable online signup</label>
 <?php foreach($b as $k=>$v):?><label><?=ucfirst($k)?> <?=in_array($k,['logo','website','facebook'])?'HTTPS URL':''?><input name="<?=$k?>" type="<?=$k==='color'?'color':'text'?>" value="<?=e($v)?>"></label><?php endforeach?>
 <button>Save signup page</button></form>

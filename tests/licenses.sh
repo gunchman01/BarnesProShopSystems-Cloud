@@ -156,7 +156,7 @@ assert shop(b,'stock',[],t2)==403
 assert shop(b,device=t2)['business_id']=='shop-2'
 assert 'Changes saved' in post('joinPage',slug='xframes',live=1)
 assert 'Check unique' in second('joinPage',slug='xframes',live=1)
-assert 'Changes saved' in second('joinPage',slug='second',live=1)
+assert 'Changes saved' in second('joinPage',slug='second',live=1,maxSubscribers=1)
 assert shop(a)['signup']['slug']=='xframes'
 assert shop(b,'branding',dict(welcome='Test shop'),t2)['saved']
 assert shop(b,'branding',dict(website='javascript:alert(1)'),t2)==400
@@ -181,6 +181,11 @@ visit(target,form1)
 visit(target,form1,410)
 assert dbq('SELECT location,subscribed FROM join_people WHERE shop=2')=='main\t1'
 assert len(shop(b,'snapshot',device=t2)['records'])==1 and not shop(a,'snapshot')['records']
+visit('second/main',dict(email='limit@example.org'))
+limitkey=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
+assert 'mailing list is full' in visit('second/main&key='+limitkey,form1)
+assert dbq("SELECT SUM(subscribed) FROM join_people WHERE shop=2")=='1'
+dbq("DELETE FROM join_people WHERE email='limit@example.org'")
 visit('second&leave=1',dict(email='test@example.org'))
 ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
 visit('second&key='+ticket1,{})

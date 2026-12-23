@@ -112,11 +112,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     $brand=json_encode(branding($_POST),JSON_THROW_ON_ERROR);
     $existing=query('SELECT * FROM join_pages WHERE shop=?',$id)->fetch();
     $live=(int)isset($_POST['live']);
+    $limit=filter_var($_POST['maxSubscribers']??0,FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>1000000]]);
+    if($limit===false)problem('Enter a subscriber limit between 0 and 1000000.');
     if($existing){
      if($existing['slug']!==$slug||$existing['business']!==$biz)problem('Shop URL or business mismatch.');
-     query('UPDATE join_pages SET enabled=?,brand=? WHERE shop=?',$live,$brand,$id);
+     query('UPDATE join_pages SET enabled=?,brand=?,subscriber_limit=? WHERE shop=?',$live,$brand,$limit,$id);
      if(!$live)query("DELETE FROM join_links WHERE shop=? AND purpose='join'",$id);
-    }else query('INSERT INTO join_pages(shop,business,slug,enabled,brand) VALUES(?,?,?,?,?)',$id,$biz,$slug,$live,$brand);
+    }else query('INSERT INTO join_pages(shop,business,slug,enabled,brand,subscriber_limit) VALUES(?,?,?,?,?,?)',$id,$biz,$slug,$live,$brand,$limit);
     audit($id,'Updated online signup');
    }catch(Throwable $err){problem('Check unique URL, text lengths and HTTPS links.');}
   }elseif($op==='save'){

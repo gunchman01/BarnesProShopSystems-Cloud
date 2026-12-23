@@ -78,6 +78,8 @@ if($post&&$link){
   $phone=field('phone',48);$birthday=field('birthday',5);$hand=field('hand',5);
   if(!field('first')||!field('last')||!in_array($hand,['','Left','Right'],true)||($birthday&&(!preg_match('~^(\d\d)/(\d\d)$~D',$birthday,$m)||!checkdate((int)$m[1],(int)$m[2],2000))))endPage('Check your name, hand and birthday (MM/DD).',422);
   $opt=field('promo')==='yes';
+  $full=$opt&&!($old['subscribed']??false)&&$p['subscriber_limit']>0&&q($db,'SELECT COUNT(*) FROM join_people WHERE shop=? AND subscribed=1',$id)->fetchColumn()>=$p['subscriber_limit'];
+  if($full)$opt=false;
   $profile=json_encode(compact('name','phone','birthday','hand'),JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES);
   $c=tenant($p['database_key']);
   $c->beginTransaction();
@@ -112,7 +114,7 @@ if($post&&$link){
 <?php if($brand['logo']):?><img src="<?=h($brand['logo'])?>" alt=""><?php endif?>
 <small><?=h($places[$fixed]??'CUSTOMER SIGNUP')?></small>
 <h1><?=h($p['name'])?></h1>
-<?php if(isset($done)):?><p><?=$leave?'You’re unsubscribed from this shop’s marketing emails.':'Thank you! Your registration has been received.'?></p>
+<?php if(isset($done)):?><p><?=$leave?'You’re unsubscribed from this shop’s marketing emails.':(($full??false)?'Registration received. The shop mailing list is full, so you have not been subscribed.':'Thank you! Your registration has been received.')?></p>
 <?php elseif(isset($sent)):?><p>Check your inbox. Open the link within 30 minutes to <?=$leave?'unsubscribe':'finish signing up'?>.</p>
 <?php elseif(!$link&&isset($_GET['print'])):?><h2>Scan to join our customer list</h2><p><?=h($brand['offer'])?></p><div id="qr" data-url="<?=h($public)?>"></div><p><?=h($public)?></p><button id="print">Print sign</button><script src="qrcode.js"></script><script src="sign.js"></script>
 <?php else:?>
@@ -124,8 +126,9 @@ if($post&&$link){
 <label>Phone (optional)<input type="tel" name="phone" autocomplete="tel"></label>
 <?php if(!$fixed):?><label>Preferred location<select name="location" required><?php foreach($places as $k=>$v):?><option value="<?=h($k)?>"><?=h($v)?></option><?php endforeach?></select></label><?php endif?>
 <label>Birthday (optional, MM/DD)<input name="birthday" placeholder="MM/DD" maxlength="5"></label><label>Bowling hand (optional)<select name="hand"><option value="">Prefer not to say</option><option>Right</option><option>Left</option></select></label>
+<?php if(!$p['subscriber_limit']||q($db,'SELECT COUNT(*) FROM join_people WHERE shop=? AND subscribed=1',$id)->fetchColumn()<$p['subscriber_limit']):?>
 <label><input type="checkbox" name="promo" value="yes"> Send me news and special offers by email from <?=h($p['name'])?>. I can unsubscribe at any time.</label>
-<button>Complete registration</button><?php endif?></form>
+<?php endif?><button>Complete registration</button><?php endif?></form>
 <?php endif?>
 <footer>Registration shares your details with this shop through Barnes ProShop Systems. Promotional emails are optional.<p><a href="?path=<?=h($p['slug'])?>&amp;leave=1">Unsubscribe</a>
 <?php foreach(['website','facebook'] as $k)if($brand[$k]):?> · <a href="<?=h($brand[$k])?>"><?=ucfirst($k)?></a><?php endif?></p></footer></main></html>
