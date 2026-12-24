@@ -20,8 +20,8 @@ set_exception_handler(static function(Throwable $e): void {
 });
 if(!in_array($_SERVER['HTTPS']??'',['1','on'],true))reply(403,['error'=>'https_required']);
 $route=$_GET['resource']??'';
-$write=in_array($route,['save','stock','branding','decide'],true);
-if(!in_array($route,['campaigns','registrations','decide','session','branding','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
+$write=in_array($route,['save','stock','branding','decide','pickup'],true);
+if(!in_array($route,['pickup','campaigns','registrations','decide','session','branding','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
 if($_SERVER['REQUEST_METHOD']!==(($write||in_array($route,['registrations','campaigns'],true))?'POST':'GET'))reply(405,['error'=>'method']);
 $device=$_SERVER['HTTP_X_BPS_DEVICE']??'';
 $staff=$_SERVER['HTTP_X_BPS_STAFF']??'';
@@ -60,6 +60,7 @@ if($write&&!$writes)reply(403,['error'=>'write_disabled']);
 if($write&&!rows($db,'SELECT singleton FROM sync_lock WHERE singleton=1 FOR UPDATE'))reply(503,['error'=>'lock_missing']);
 verifyTenant($db,$user['business_id']);
 if(!rows($db,'SELECT id FROM shop_employees WHERE id=? AND device=?',[$user['staff_id'],$user['device_id']]))reply(403,['error'=>'access_denied']);
+if($route==='pickup')require $private.'pickup.php';
 if($route==='campaigns')require $private.'campaigns.php';
 unset($user['marketing']);
 if(in_array($route,['registrations','decide'],true))require $private.'registrations.php';

@@ -22,14 +22,15 @@ MYSQL_PWD=root mysql -uroot barnesps_management < production/clicks.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/marketing.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/delivery.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/campaigns20.sql
+MYSQL_PWD=root mysql -uroot barnesps_management < production/pickup.sql
 tmp=$(mktemp -d)
 cp -r downloads "$tmp/"
 cp -r licensing/* "$tmp/"
 cp -r production/join "$tmp/public_html/"
 cp production/campaign-click.php "$tmp/public_html/"
-cp production/batch.php production/send-campaigns.php production/delivery.php production/campaign-policy.php production/campaign-links.php production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
+cp production/pickup.php production/batch.php production/send-campaigns.php production/delivery.php production/campaign-policy.php production/campaign-links.php production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
 echo '<?php return ["xframes"=>"test@example.org"];' > "$tmp/barnes-private/campaign-test.php"
-echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addStringEmbeddedImage(...$v){if(!getimagesizefromstring($v[0]))throw new Exception();}public $recipient;function addAddress($v){if($this->recipient||!in_array($v,["test@example.org","two@example.org"],true))throw new Exception();$this->recipient=$v;}function send(){file_put_contents(__DIR__."/test-email",$this->AltBody);if(str_contains($this->AltBody,"Advertisement"))file_put_contents(__DIR__."/log20",$this->recipient."\n",FILE_APPEND);if(str_contains($this->AltBody,"Advertisement"))return !str_starts_with($this->Subject,"[TEST] ");return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
+echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addStringEmbeddedImage(...$v){if(!getimagesizefromstring($v[0]))throw new Exception();}public $recipient;function addAddress($v){if($this->recipient||!in_array($v,["test@example.org","two@example.org"],true))throw new Exception();$this->recipient=$v;}function send(){if($this->Subject==="Ready 22"){file_put_contents(__DIR__."/notice22",$this->Body,FILE_APPEND);return true;}file_put_contents(__DIR__."/test-email",$this->AltBody);if(str_contains($this->AltBody,"Advertisement"))file_put_contents(__DIR__."/log20",$this->recipient."\n",FILE_APPEND);if(str_contains($this->AltBody,"Advertisement"))return !str_starts_with($this->Subject,"[TEST] ");return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
 cp production/registrations.php "$tmp/barnes-private/"
 cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
@@ -249,6 +250,16 @@ cid='a'*32
 dbq(f"INSERT INTO barnesps_xframes.customers(id,source_id,full_name,email,phone,notes) VALUES('{cid}','pilot-test','Test','test@example.org','','');INSERT INTO join_people(shop,email,location,customer,review,profile,subscribed,verified,opted) VALUES(1,'test@example.org','sheridan','{cid}',0,'{{}}',1,NOW(),NOW())")
 cid2='b'*32
 dbq(f"INSERT INTO barnesps_xframes.customers(id,source_id,full_name,email,phone,notes) VALUES('{cid2}','pilot-test2','Second','two@example.org','','');INSERT INTO join_people(shop,email,location,customer,review,profile,subscribed,verified,opted) VALUES(1,'two@example.org','sheridan','{cid2}',0,'{{}}',1,NOW(),NOW())")
+notice=dict(customer=cid,email='test@example.org',subject='Ready 22',body='Hi customer <tag>',location='sheridan',request='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+assert shop(b,'pickup',dict(notice,location='main'),t2)==409
+assert shop(a,'pickup',dict(notice,email='two@example.org'))==409
+assert shop(a,'pickup',dict(notice,location='broken-arrow'))==422
+dbq('UPDATE pilot_shops SET marketing=0 WHERE id=1')
+assert shop(a,'pickup',notice)['accepted']
+assert shop(a,'pickup',notice)['accepted']
+assert open('barnes-private/notice22').read().count('&lt;tag&gt;')==1
+dbq('UPDATE pilot_shops SET marketing=1 WHERE id=1')
+print('Core pickup notices, isolation, escaped notes and replay passed')
 assert campaign('subscription',customer=cid)['status']=='Subscribed'
 assert 'allowance' in campaign('batchReview',**live)['reason']
 dbq('UPDATE campaign_policy SET customer_day=5,customer_month=5 WHERE shop=1')
