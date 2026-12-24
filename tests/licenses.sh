@@ -322,6 +322,8 @@ visit('second/main',dict(email='test@example.org'))
 key20=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
 assert dbq('SELECT subscribed FROM join_people WHERE shop=2')=='0'
 visit('second/main&key='+key20,form1)
+# Advance the disposable mail rate window before the fourth request.
+dbq("UPDATE join_rates SET expires=UTC_TIMESTAMP()-INTERVAL 1 HOUR")
 assert dbq('SELECT subscribed,review FROM join_people WHERE shop=2')=='1\t0'
 visit('second&leave=1',dict(email='test@example.org'))
 key20=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
