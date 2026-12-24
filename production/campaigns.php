@@ -7,8 +7,8 @@ $shop=(int)$user['shop'];
 $biz=$user['business_id'];
 $in=json_decode(file_get_contents('php://input',false,null,0,380000),true);
 $action=$in['action']??'';
-if(!in_array($action,['list','get','report','history','audience','deliver','save','test','write'],true))reply(400,['error'=>'invalid_action']);
-if(!$writes&&in_array($action,['save','test','write','audience','deliver'],true))reply(403,['error'=>'write_disabled']);
+if(!in_array($action,['list','get','report','batchHistory','batchReview','batchQueue','batchCancel','subscription','save','test','write'],true))reply(400,['error'=>'invalid_action']);
+if(!$writes&&in_array($action,['save','test','write','batchReview','batchQueue','batchCancel'],true))reply(403,['error'=>'write_disabled']);
 require_once $private.'campaign-assistant.php';
 require_once $private.'campaign-policy.php';
 [$aiKey,$aiLimit]=campaignAllowance($private,$biz);
@@ -19,15 +19,29 @@ $target=$targets[$biz]??'';
 if(!is_string($target)||!filter_var($target,FILTER_VALIDATE_EMAIL))$target='';
 require_once $private.'delivery.php';
 $pilot=pilotShop($private,$user,$target);
-if(in_array($action,['history','audience','deliver'],true)&&!$pilot)reply(403,['error'=>'pilot_disabled']);
-if($action==='history'){
- $items=rows($registry,"SELECT d.subject,d.recipient,d.created,d.state,d.message_id IS NOT NULL tracked,(SELECT COALESCE(SUM(l.clicks),0) FROM campaign_test_links l WHERE l.shop=d.shop AND l.message_id=d.message_id AND l.created>UTC_TIMESTAMP()-INTERVAL 30 DAY) clicks FROM campaign_delivery d WHERE d.shop=? ORDER BY d.created DESC LIMIT 50",[$shop]);
- reply(200,compact('items'));
+if(in_array($action,['batchHistory','batchReview','batchQueue','batchCancel'],true)&&!$pilot)reply(403,['error'=>'pilot_disabled']);
+require_once $private.'batch.php';
+if($action==='batchHistory')history20($registry,$shop);
+if($action==='subscription'){
+ $customer=$in['customer']??'';
+ if(!is_string($customer)||!$customer||strlen($customer)>64)reply(400,['error'=>'invalid_customer']);
+ $c=rows($db,'SELECT email FROM customers WHERE id=? AND deleted_utc IS NULL',[$customer])[0]??null;
+ $status='No linked consent';
+ if($c){
+  $entry=rows($registry,'SELECT * FROM join_people WHERE shop=? AND customer=? AND email=?',[$shop,$customer,trim((string)$c['email'])])[0]??null;
+  if($entry)$status=$entry['removed']?'Unsubscribed':($entry['review']?'Pending review':($entry['verified']&&$entry['opted']&&$entry['subscribed']?'Subscribed':'Not subscribed'));
+ }
+ $slug=rows($registry,'SELECT slug FROM join_pages WHERE shop=? AND business=? AND enabled=1',[$shop,$biz])[0]['slug']??'';
+ reply(200,compact('status','slug'));
 }
 $locations=rows($registry,'SELECT id,location_name FROM locations WHERE business_id=? AND enabled=1 ORDER BY location_name',[$biz]);
 $id=$in['id']??'';
 if(!is_string($id)||($id!==''&&!preg_match('/^[a-f0-9]{32}$/D',$id)))reply(400,['error'=>'invalid_id']);
 $brand=campaignBrand(rows($registry,'SELECT brand,slug FROM join_pages WHERE shop=? AND business=? AND enabled=1',[$shop,$biz])[0]??null);
+if($action==='batchCancel'){
+ $st=$registry->prepare("UPDATE campaign_outbox SET state='canceled' WHERE shop=? AND draft=? AND state='queued'");
+ $st->execute([$shop,$id]);reply(200,['canceled'=>$st->rowCount()]);
+}
 if($action==='list'){
  $budget=shopBudget($registry,$shop,$aiLimit,$aiKey!=='',gmdate('Y-m-d'));
  $aiLimit=$budget['ai']['daily'];
@@ -37,7 +51,7 @@ if($action==='list'){
  $stats=rows($registry,"SELECT COUNT(CASE WHEN subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL AND l.enabled=1 THEN 1 END) eligible,COUNT(CASE WHEN subscribed=1 THEN 1 END) subscribed,COUNT(CASE WHEN subscribed=0 AND removed IS NOT NULL THEN 1 END) unsubscribed FROM join_people p LEFT JOIN locations l ON l.id=p.location AND l.business_id=? WHERE shop=?",[$biz,$shop])[0];
  foreach($locations as &$loc)$loc['eligible']=(int)rows($registry,'SELECT COUNT(*) n FROM join_people WHERE shop=? AND location=? AND subscribed=1 AND opted IS NOT NULL AND verified IS NOT NULL AND removed IS NULL AND review=0 AND customer IS NOT NULL',[$shop,$loc['id']])[0]['n'];
  $used=(int)(rows($registry,'SELECT attempts FROM campaign_tests WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['attempts']??0);
- reply(200,['pilot'=>$pilot,'tracking'=>true,'budget'=>$budget]+compact('aiLimit','aiUsed','brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
+ reply(200,['batch'=>$pilot,'pilot'=>$pilot,'tracking'=>true,'budget'=>$budget]+compact('aiLimit','aiUsed','brand','accepted','locations','drafts','stats','used','target')+['shopName'=>$user['business_name']]);
 }
 $draft=$id!==''?(rows($registry,'SELECT id,subject,body,location_id,revision FROM campaign_drafts WHERE shop=? AND id=?',[$shop,$id])[0]??null):null;
 if(!$draft&&($id!==''||$action!=='save'))reply(404,['error'=>'missing_draft']);
@@ -51,7 +65,7 @@ if($draft){
 }
 if($action==='get')reply(200,$draft);
 if($draft&&(int)$draft['revision']!==($in['revision']??null))reply(409,['error'=>'changed']);
-if(in_array($action,['audience','deliver'],true))pilotDispatch($registry,$db,$private,$user,$target,$draft,$brand,$in);
+if(in_array($action,['batchReview','batchQueue'],true))review20($registry,$db,$private,$user,$target,$draft,$brand,$in);
 if($action==='save'){
  $subject=$in['subject']??null;$body=$in['body']??null;$loc=$in['location_id']??null;
  if(!is_string($subject)||!is_string($body)||trim($subject)===''||trim($body)===''||preg_match('/[[:cntrl:]]/',$subject)||!preg_match('/^.{1,140}$/usD',$subject)||!preg_match('/^.{1,5000}$/usD',$body)||($loc!==''&&!in_array($loc,array_column($locations,'id'),true)))reply(422,['error'=>'check_draft']);

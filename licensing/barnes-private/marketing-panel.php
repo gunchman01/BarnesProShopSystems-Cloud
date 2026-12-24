@@ -62,7 +62,7 @@ function marketingPanel(int $shop,bool $licensed):void{
 <label><input type="checkbox" name="allow_ai" <?=!empty($p['ai_enabled'])?'checked':''?>>Enable AI writing</label>
 <?php $field('ai_day','AI per day',5,50);$field('ai_month','AI per month',100,1550);
 $field('test_day','Test emails per day',10,10);$field('test_month','Test emails per month',310,310);?>
-<p>Beta.18 allows only Barnes Test Shop with the private pilot configuration and a matching verified subscriber. All other shops remain test-only.</p>
+<p>Beta.20 allows only verified subscribers on the Barnes Test Shop pilot list. Limits count recipients. All other shops remain test-only.</p>
 <label><input type="checkbox" name="customer_allowed" <?=!empty($p['customer_allowed'])?'checked':''?>>Allow restricted customer delivery</label>
 <?php $field('customer_day','Customer emails per day',0,10000);$field('customer_month','Customer emails per month',0,310000);?>
 <button>Save marketing settings</button></form>

@@ -21,7 +21,7 @@ try{
     $db=new PDO('mysql:host=localhost;dbname=barnesps_management;charset=utf8mb4','barnesps_management',$cfg['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
     $connected=hrtime(true);
     $hash=hash('sha256',$token,true);
-    $s=$db->prepare('SELECT destination FROM campaign_test_links WHERE token_hash=? AND created>UTC_TIMESTAMP()-INTERVAL 30 DAY AND (accepted=1 OR EXISTS(SELECT 1 FROM campaign_delivery d WHERE d.shop=campaign_test_links.shop AND d.message_id=campaign_test_links.message_id))');
+    $s=$db->prepare('SELECT destination FROM campaign_test_links WHERE token_hash=? AND created>UTC_TIMESTAMP()-INTERVAL 30 DAY AND (accepted=1 OR EXISTS(SELECT 1 FROM campaign_outbox o WHERE o.shop=campaign_test_links.shop AND o.message_id=campaign_test_links.message_id) OR EXISTS(SELECT 1 FROM campaign_delivery d WHERE d.shop=campaign_test_links.shop AND d.message_id=campaign_test_links.message_id))');
     $s->execute([$hash]);
     $url=$s->fetchColumn();
     if(!$url||!campaignUrl($url))unavailableLink();

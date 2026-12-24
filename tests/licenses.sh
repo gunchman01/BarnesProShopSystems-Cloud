@@ -21,14 +21,15 @@ MYSQL_PWD=root mysql -uroot barnesps_management < production/assistant.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/clicks.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/marketing.sql
 MYSQL_PWD=root mysql -uroot barnesps_management < production/delivery.sql
+MYSQL_PWD=root mysql -uroot barnesps_management < production/campaigns20.sql
 tmp=$(mktemp -d)
 cp -r downloads "$tmp/"
 cp -r licensing/* "$tmp/"
 cp -r production/join "$tmp/public_html/"
 cp production/campaign-click.php "$tmp/public_html/"
-cp production/delivery.php production/campaign-policy.php production/campaign-links.php production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
+cp production/batch.php production/send-campaigns.php production/delivery.php production/campaign-policy.php production/campaign-links.php production/campaign-assistant.php production/campaign-email.php production/campaigns.php "$tmp/barnes-private/"
 echo '<?php return ["xframes"=>"test@example.org"];' > "$tmp/barnes-private/campaign-test.php"
-echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addStringEmbeddedImage(...$v){if(!getimagesizefromstring($v[0]))throw new Exception();}function addAddress($v){if($v!=="test@example.org")throw new Exception();}function send(){file_put_contents(__DIR__."/test-email",$this->AltBody);if(str_contains($this->AltBody,"Advertisement"))return !str_starts_with($this->Subject,"[TEST] ");return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
+echo '<?php function signupMailer(){return new class {public $Subject,$Body,$AltBody,$From="noreply@example.org";function setFrom($a,$b){}function isHTML($x){}function addStringEmbeddedImage(...$v){if(!getimagesizefromstring($v[0]))throw new Exception();}public $recipient;function addAddress($v){if($this->recipient||!in_array($v,["test@example.org","two@example.org"],true))throw new Exception();$this->recipient=$v;}function send(){file_put_contents(__DIR__."/test-email",$this->AltBody);if(str_contains($this->AltBody,"Advertisement"))file_put_contents(__DIR__."/log20",$this->recipient."\n",FILE_APPEND);if(str_contains($this->AltBody,"Advertisement"))return !str_starts_with($this->Subject,"[TEST] ");return str_contains($this->Body,"<html") && str_contains($this->AltBody,"Test preview") && str_starts_with($this->Subject,"[TEST] ");}};}' > "$tmp/barnes-private/signup-smtp.php"
 cp production/registrations.php "$tmp/barnes-private/"
 cp production/shop.php "$tmp/public_html/"
 cp api/public_html/sync.php "$tmp/barnes-private/"
@@ -234,36 +235,61 @@ def visit(path,body=None,status=200):
  return r.read().decode()
 def dbq(sql):
  return subprocess.check_output(['mysql','-N','-uroot','barnesps_management','-e',sql],env=dict(os.environ,MYSQL_PWD='root')).decode().strip()
-assert campaign('history')==403
-open('barnes-private/campaign-pilot.php','w').write('<?php return ["business"=>"xframes"];')
-assert campaign('history')==403
+assert campaign('batchHistory')==403
+open('barnes-private/campaign-pilot.php','w').write('<?php return ["business"=>"xframes","additional"=>["two@example.org","two@example.org"]];')
+assert campaign('batchHistory')==403
 original=dbq("SELECT HEX(business_name) FROM businesses WHERE id='xframes'")
 dbq("UPDATE businesses SET business_name='Barnes Test Shop' WHERE id='xframes'; UPDATE join_pages SET slug='barnes-test' WHERE shop=1")
 live=campaign('save',**draft,**clean,contact='101 Test St, Example, OK 74000')
 assert campaign('list')['pilot']
-assert 'disabled' in campaign('audience',**live)['reason']
+assert 'disabled' in campaign('batchReview',**live)['reason']
 assert 'Changes saved' in post('marketingPolicy',**dict(settings,policy_revision=2,customer_allowed=1,customer_day=2,customer_month=1))
-assert 'eligible' in campaign('audience',**live)['reason']
+assert 'eligible' in campaign('batchReview',**live)['reason']
 cid='a'*32
 dbq(f"INSERT INTO barnesps_xframes.customers(id,source_id,full_name,email,phone,notes) VALUES('{cid}','pilot-test','Test','test@example.org','','');INSERT INTO join_people(shop,email,location,customer,review,profile,subscribed,verified,opted) VALUES(1,'test@example.org','sheridan','{cid}',0,'{{}}',1,NOW(),NOW())")
-review=campaign('audience',**live,track=True)
-assert review['email']=='test@example.org'
+cid2='b'*32
+dbq(f"INSERT INTO barnesps_xframes.customers(id,source_id,full_name,email,phone,notes) VALUES('{cid2}','pilot-test2','Second','two@example.org','','');INSERT INTO join_people(shop,email,location,customer,review,profile,subscribed,verified,opted) VALUES(1,'two@example.org','sheridan','{cid2}',0,'{{}}',1,NOW(),NOW())")
+assert campaign('subscription',customer=cid)['status']=='Subscribed'
+assert 'allowance' in campaign('batchReview',**live)['reason']
+dbq('UPDATE campaign_policy SET customer_day=5,customer_month=5 WHERE shop=1')
+review=campaign('batchReview',**live,track=True)
+assert len(review['people'])==2
 args=dict(**live,confirm=True,track=True,token=review['token'])
-assert 'Confirmation' in campaign('deliver',**dict(args,token='bad'))['reason']
-dbq("UPDATE join_people SET subscribed=0 WHERE shop=1")
-assert 'eligible' in campaign('deliver',**args)['reason']
+assert 'Review' in campaign('batchQueue',**dict(args,token='bad'))['reason']
+dbq("UPDATE join_people SET subscribed=0 WHERE shop=1 AND email='two@example.org'")
+assert 'Review' in campaign('batchQueue',**args)['reason']
 dbq("UPDATE join_people SET subscribed=1 WHERE shop=1")
-args['token']=campaign('audience',**live,track=True)['token']
-assert campaign('deliver',**args)['accepted']
-assert 'already' in campaign('deliver',**args)['reason']
+args['token']=campaign('batchReview',**live,track=True)['token']
+assert campaign('batchQueue',**args)['queued']==2
+assert 'already' in campaign('batchQueue',**args)['reason']
+def runworker():subprocess.run(['php','barnes-private/send-campaigns.php'],check=True)
+runworker()
+runworker()
+assert open('barnes-private/log20').read().splitlines()==['test@example.org','two@example.org']
 plain=open('barnes-private/test-email').read()
 assert 'Advertisement' in plain and 'Unsubscribe' in plain and 'Test preview' not in plain
 path=re.search(r'campaign-click.php[?]t=[a-f0-9]{48}',plain).group()
 assert hit()==(302,'https://example.org')
-assert int(campaign('history')['items'][0]['clicks'])==1
+result=campaign('batchHistory')['items'][0]
+assert result['clicks']==1 and result['accepted']==2 and result['clicked']==1
 assert int(campaign('report',**live)['totals']['clicks'])==2
-extra=campaign('save',**draft,contact='Test address')
-assert 'allowance' in campaign('audience',**extra)['reason']
+def queue20(schedule):
+ item=campaign('save',**draft,contact='Test address')
+ item['schedule']=schedule
+ rev=campaign('batchReview',**item)
+ assert campaign('batchQueue',**item,token=rev['token'],confirm=True)['queued']==2
+ return item['id']
+later=queue20(time.strftime('%Y-%m-%dT%H:%M:00.000Z',time.gmtime(time.time()+3600)))
+runworker()
+assert campaign('batchCancel',id=later)['canceled']==2
+now=queue20('')
+dbq("UPDATE join_people SET subscribed=0,removed=UTC_TIMESTAMP() WHERE shop=1 AND email='two@example.org'")
+assert campaign('subscription',customer=cid2)['status']=='Unsubscribed'
+runworker()
+assert dbq("SELECT state FROM campaign_outbox WHERE draft='"+now+"' AND recipient='two@example.org'")=='skipped'
+assert open('barnes-private/log20').read().splitlines()==['test@example.org','two@example.org','test@example.org']
+dbq(f"DELETE FROM barnesps_xframes.customers WHERE id='{cid2}'")
+print('Batch consent, private delivery, scheduling, tracking and cancellation passed')
 dbq(f"DELETE FROM join_people WHERE shop=1; DELETE FROM barnesps_xframes.customers WHERE id='{cid}';UPDATE businesses SET business_name=UNHEX('{original}') WHERE id='xframes'; UPDATE join_pages SET slug='xframes' WHERE shop=1")
 os.remove('barnes-private/campaign-pilot.php')
 print('Restricted delivery, rechecked consent, click separation and duplicate checks passed')
