@@ -262,6 +262,8 @@ dbq("UPDATE join_people SET subscribed=1 WHERE shop=1")
 args['token']=campaign('batchReview',**live,track=True)['token']
 assert campaign('batchQueue',**args)['queued']==2
 assert 'already' in campaign('batchQueue',**args)['reason']
+assert 'Queued recipients: 2' in subprocess.check_output(['php','barnes-private/send-campaigns.php','--check']).decode()
+assert not os.path.exists('barnes-private/log20')
 def runworker():subprocess.run(['php','barnes-private/send-campaigns.php'],check=True)
 runworker()
 runworker()
@@ -315,6 +317,15 @@ dbq("DELETE FROM join_people WHERE email='limit@example.org'")
 visit('second&leave=1',dict(email='test@example.org'))
 ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
 visit('second&key='+ticket1,{})
+assert dbq('SELECT subscribed FROM join_people WHERE shop=2')=='0'
+visit('second/main',dict(email='test@example.org'))
+key20=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
+assert dbq('SELECT subscribed FROM join_people WHERE shop=2')=='0'
+visit('second/main&key='+key20,form1)
+assert dbq('SELECT subscribed,review FROM join_people WHERE shop=2')=='1\t0'
+visit('second&leave=1',dict(email='test@example.org'))
+key20=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
+visit('second&key='+key20,{})
 assert dbq('SELECT subscribed FROM join_people WHERE shop=2')=='0'
 visit('second/main',dict(email='other@example.org'))
 ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]

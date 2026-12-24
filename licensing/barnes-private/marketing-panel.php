@@ -31,6 +31,8 @@ function marketingPanel(int $shop,bool $licensed):void{
         $meter=query('SELECT SUM(measured) n,SUM(fresh) f,SUM(cached) c,SUM(output_count) g FROM campaign_meter WHERE shop=? AND day_utc BETWEEN ? AND UTC_DATE()',$shop,$since)->fetch();
         $estimate=($meter['f']*0.75+$meter['c']*0.075+$meter['g']*4.5)/1000000;
         $accepted=query('SELECT SUM(total) FROM campaign_accepted WHERE shop=? AND day_utc BETWEEN ? AND UTC_DATE()',$shop,$since)->fetchColumn();
+        $live=query("SELECT COUNT(*) m,COUNT(IF(DATE(t)=UTC_DATE(),1,NULL)) d FROM (SELECT created t FROM campaign_delivery WHERE shop=? AND created>=? UNION ALL SELECT attempted FROM campaign_outbox WHERE shop=? AND attempted>=?) usage20",$shop,$since,$shop,$since)->fetch();
+        $queued=query("SELECT COUNT(*) FROM campaign_outbox WHERE shop=? AND state='queued'",$shop)->fetchColumn();
         $drafts=query('SELECT COUNT(*) FROM campaign_drafts WHERE shop=?',$shop)->fetchColumn();
         $links=query('SELECT COUNT(DISTINCT message_id) sent,COUNT(DISTINCT IF(clicks>0,message_id,NULL)) engaged,SUM(clicks) hits FROM campaign_test_links WHERE shop=? AND accepted=1 AND created>UTC_TIMESTAMP()-INTERVAL 30 DAY',$shop)->fetch();
     }catch(Throwable $e){
@@ -53,6 +55,7 @@ function marketingPanel(int $shop,bool $licensed):void{
 <?php endforeach?>
 <p>Estimated AI cost this month · $<?=number_format($estimate,5)?> · <?=(int)$meter['n']?> responses with recorded token usage</p>
 <small>GPT-5.4 mini estimate since metering began. Prior usage and responses without token counts are excluded. Attempts include failures.</small>
+<p><b>Customer email attempts</b> · <?=(int)$live['d']?> today · <?=(int)$live['m']?> this month · <?=(int)$queued?> queued</p>
 <p><?=$drafts?> drafts · <?=(int)$accepted?> tests accepted by SMTP this month</p>
 <p>Last 30 days · <?=(int)$links['sent']?> tracked tests · <?=(int)$links['engaged']?> emails clicked · <?=(int)$links['hits']?> clicks</p>
 <small>Reload this page for updated usage. Automated checks may count as clicks.</small>

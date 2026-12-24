@@ -43,6 +43,12 @@ try{
     $cfg=require $private.'production.php';
     if(($cfg['writes']??false)!==true)throw new RuntimeException();
     $reg=new PDO('mysql:host=localhost;dbname=barnesps_management;charset=utf8mb4','barnesps_management',$cfg['password'],[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false]);
+    if(($argv[1]??'')==='--check'){
+        $count=$reg->query("SELECT COUNT(*) FROM campaign_outbox WHERE state='queued'")->fetchColumn();
+        echo "Campaign queue reachable. Queued recipients: ".(int)$count.". Check only. No messages submitted.\n";
+        exit;
+    }
+    if($argc!==1)throw new RuntimeException();
     if(!(int)$reg->query("SELECT GET_LOCK('bps_campaign_worker20',0)")->fetchColumn())exit;
     $bad=false;
     foreach(rows($reg,"SELECT shop,seq FROM campaign_outbox WHERE state='queued' AND due<=UTC_TIMESTAMP() ORDER BY due,seq LIMIT 10") as $job){
