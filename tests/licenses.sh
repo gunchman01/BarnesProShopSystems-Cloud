@@ -313,10 +313,16 @@ ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
 visit('xframes/main&key='+ticket1,status=410)
 visit('second&key='+ticket1,status=410)
 target='second/main&key='+ticket1
+# Disposable database migration after provisioning; never use this test on hosting.
+dbq("ALTER TABLE barnesps_shop01.customers ADD COLUMN birthday VARCHAR(5) NOT NULL DEFAULT ''")
+assert shop(b,device=t2)['birthday_supported'] is True
+assert shop(a)['birthday_supported'] is False
 visit(target)
 assert dbq('SELECT COUNT(*) FROM barnesps_shop01.customers')=='0'
-form1=dict(first='Example',last='Tester',location='sheridan',promo='yes')
+form1=dict(first='Example',last='Tester',location='sheridan',promo='yes',birthday='02/29')
+visit(target,dict(form1,birthday='02/30'),422)
 visit(target,form1)
+assert dbq('SELECT birthday FROM barnesps_shop01.customers')=='02/29'
 visit(target,form1,410)
 assert dbq('SELECT location,subscribed FROM join_people WHERE shop=2')=='main\t1'
 assert len(shop(b,'snapshot',device=t2)['records'])==1 and not shop(a,'snapshot')['records']
@@ -332,7 +338,8 @@ assert dbq('SELECT subscribed FROM join_people WHERE shop=2')=='0'
 visit('second/main',dict(email='test@example.org'))
 key20=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
 assert dbq('SELECT subscribed FROM join_people WHERE shop=2')=='0'
-visit('second/main&key='+key20,form1)
+visit('second/main&key='+key20,dict(form1,birthday=''))
+assert dbq('SELECT birthday FROM barnesps_shop01.customers')=='02/29'
 # Advance the disposable mail rate window before the fourth request.
 dbq("UPDATE join_rates SET expires=UTC_TIMESTAMP()-INTERVAL 1 HOUR")
 assert dbq('SELECT subscribed,review FROM join_people WHERE shop=2')=='1\t0'
@@ -342,7 +349,7 @@ visit('second&key='+key20,{})
 assert dbq('SELECT subscribed FROM join_people WHERE shop=2')=='0'
 visit('second/main',dict(email='other@example.org'))
 ticket1=re.findall('key=([a-f0-9]{64})',open('mail.log').read())[-1]
-visit('second/main&key='+ticket1,dict(first='Example',last='Tester'))
+visit('second/main&key='+ticket1,dict(first='Example',last='Tester',birthday='12/31'))
 assert dbq('SELECT SUM(review),SUM(subscribed) FROM join_people WHERE shop=2')=='1\t0'
 def review(data,route='registrations'):return shop(b,route,data,t2)
 assert review({})['count']==1 and shop(a,'registrations',{})['count']==0
@@ -350,11 +357,13 @@ addr='other@example.org'
 assert shop(a,'registrations',dict(email=addr))==409
 detail=review(dict(email=addr))
 match=detail['matches'][0]
+assert detail['birthday_supported'] is True and detail['profile']['birthday']=='12/31' and match['birthday']=='02/29'
 def decide(action,**kw):return review(dict(action=action,email=addr,version=detail['version'],**kw),'decide')
 assert decide('link',customer=match['id'],revision=55)==409
-assert decide('link',customer=match['id'],revision=1,fields=['email'])['saved']
+assert decide('link',customer=match['id'],revision=1,fields=['email','birthday'])['saved']
 assert decide('dismiss')==409
 assert dbq("SELECT email FROM barnesps_shop01.customers") == addr
+assert dbq("SELECT birthday FROM barnesps_shop01.customers") == "12/31"
 assert dbq("SELECT subscribed FROM join_people WHERE email='other@example.org'")=='0'
 for action in ['dismiss','create']:
  dbq("UPDATE join_people SET review=1,customer=NULL WHERE email='other@example.org'")
@@ -363,6 +372,17 @@ for action in ['dismiss','create']:
  assert review({})['count']==0
 assert dbq('SELECT COUNT(*) FROM barnesps_shop01.customers')=='2'
 assert dbq('SELECT COUNT(*) FROM barnesps_shop01.change_log')=='3'
+assert dbq("SELECT COUNT(*) FROM barnesps_shop01.customers WHERE birthday='12/31'")=='2'
+assert all(r['data']['birthday']=='12/31' for r in shop(b,'snapshot',device=t2)['records'] if r['entity']=='customer')
+# Authenticated desktop writes use the same dedicated birthday field.
+birthday_row=next(r['data'] for r in shop(b,'snapshot',device=t2)['records'] if r['entity']=='customer')
+birthday_update=dict(entity='customer',id=birthday_row['id'],base=birthday_row['revision'],mutation='birthday-update',fields=dict(birthday='02/30'))
+assert shop(b,'save',birthday_update,t2)==422
+birthday_update['fields']['birthday']='04/30'
+assert shop(b,'save',birthday_update,t2)['revision']==birthday_row['revision']+1
+birthday_update.update(base=birthday_row['revision']+1,mutation='birthday-clear',fields=dict(birthday=''))
+assert shop(b,'save',birthday_update,t2)['revision']==birthday_row['revision']+2
+assert dbq("SELECT birthday FROM barnesps_shop01.customers WHERE id='"+birthday_row['id']+"'")==''
 print('Registration review tests passed')
 dbq("DELETE FROM barnesps_shop01.change_log")
 dbq("DELETE FROM barnesps_shop01.change_log WHERE device_id='online-signup'; DELETE FROM barnesps_shop01.customers WHERE source_id LIKE 'join:%';")
@@ -581,3 +601,4 @@ restore RESTORE-xframes
 if restore RESTORE-xframes; then exit 1; fi
 MYSQL_PWD=root mysql -uroot -N -e "SELECT location_id FROM barnesps_recovery.shop_stock" | grep sheridan
 echo 'Isolated recovery passed'
+

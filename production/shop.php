@@ -60,6 +60,7 @@ if($write&&!$writes)reply(403,['error'=>'write_disabled']);
 if($write&&!rows($db,'SELECT singleton FROM sync_lock WHERE singleton=1 FOR UPDATE'))reply(503,['error'=>'lock_missing']);
 verifyTenant($db,$user['business_id']);
 if(!rows($db,'SELECT id FROM shop_employees WHERE id=? AND device=?',[$user['staff_id'],$user['device_id']]))reply(403,['error'=>'access_denied']);
+$user['birthday_supported']=(bool)rows($db,"SHOW COLUMNS FROM customers LIKE 'birthday'");
 if($route==='pickup')require $private.'pickup.php';
 if($route==='campaigns')require $private.'campaigns.php';
 unset($user['marketing']);

@@ -64,6 +64,7 @@ if($route==='changes'){
 }
 if(!$write)reply(405,['error'=>'post_required']);
 $user=$context[0];
+if(!empty($user['birthday_supported']))$models['customer'][1]['birthday']=5;
 if(!(int)$user['can_write']||!$writes)reply(403,['error'=>'write_disabled']);
 if(strtolower(trim(explode(';',$_SERVER['CONTENT_TYPE']??'')[0]))!=='application/json')reply(415,['error'=>'json_required']);
 $raw=file_get_contents('php://input',false,null,0,131073);
@@ -90,7 +91,8 @@ foreach($f as $k=>$v){
     if(!is_string($v)||strlen($v)>$allowed[$k]||
         (in_array($k,['full_name','model_name'],true)&&trim($v)==='')||
         ($k==='hand'&&!in_array($v,['left','right'],true))||
-        ($k==='email'&&$v!==''&&!filter_var($v,FILTER_VALIDATE_EMAIL)))reply(422,['error'=>'invalid_value','field'=>$k]);
+        ($k==='email'&&$v!==''&&!filter_var($v,FILTER_VALIDATE_EMAIL))||
+        ($k==='birthday'&&$v!==''&&(!preg_match('~^(\d\d)/(\d\d)$~D',$v,$birthdayParts)||!checkdate((int)$birthdayParts[1],(int)$birthdayParts[2],2000))))reply(422,['error'=>'invalid_value','field'=>$k]);
 }
 $current=rows($db,"SELECT * FROM $table WHERE id=?",[$m->id])[0]??null;
 if(($current && $current['deleted_utc']!==null)||(int)($current['revision']??0)!==$m->base)reply(409,['error'=>'revision_conflict','revision'=>(int)($current['revision']??0)]);

@@ -85,17 +85,25 @@ if($post&&$link){
   $c->beginTransaction();
   if(!q($c,'SELECT singleton FROM sync_lock WHERE singleton=1 FOR UPDATE')->fetchColumn())throw new RuntimeException();
   verifyTenant($c,$p['business']);
+  $birthdaySupported=(bool)q($c,"SHOW COLUMNS FROM customers LIKE 'birthday'")->fetch();
   $digits=preg_replace('/\D/','',$phone);
   $src='join:'.hash('sha256',$id.'|'.$email);
-  $found=q($c,"SELECT id,source_id,full_name,email,phone,deleted_utc FROM customers WHERE source_id=? OR LOWER(TRIM(email))=? OR LOWER(TRIM(full_name))=LOWER(?) OR (?<>'' AND REGEXP_REPLACE(phone,'[^0-9]','')=?) LIMIT 2",$src,$email,$name,$digits,$digits)->fetchAll();
+  $found=q($c,"SELECT id,source_id,full_name,email,phone,deleted_utc".($birthdaySupported?",birthday":"")." FROM customers WHERE source_id=? OR LOWER(TRIM(email))=? OR LOWER(TRIM(full_name))=LOWER(?) OR (?<>'' AND REGEXP_REPLACE(phone,'[^0-9]','')=?) LIMIT 2",$src,$email,$name,$digits,$digits)->fetchAll();
   $review=0;$customer=null;
   if(!$found&&!$old){
    $customer=bin2hex(random_bytes(16));
    $notes='Online signup · '.$places[$loc].($birthday?' · Birthday '.$birthday:'').($hand?' · '.$hand.' handed':'');
-   q($c,'INSERT INTO customers(id,source_id,full_name,email,phone,notes) VALUES(?,?,?,?,?,?)',$customer,$src,$name,$email,$phone,$notes);
+   if($birthdaySupported)q($c,'INSERT INTO customers(id,source_id,full_name,email,phone,notes,birthday) VALUES(?,?,?,?,?,?,?)',$customer,$src,$name,$email,$phone,$notes,$birthday);
+   else q($c,'INSERT INTO customers(id,source_id,full_name,email,phone,notes) VALUES(?,?,?,?,?,?)',$customer,$src,$name,$email,$phone,$notes);
    q($c,"INSERT INTO change_log(mutation_id,device_id,staff_id,entity,record_id,revision,operation) VALUES(?,'online-signup','signup','customer',?,1,'upsert')",bin2hex(random_bytes(16)),$customer);
   }elseif(count($found)===1&&$found[0]['deleted_utc']===null&&strtolower(trim($found[0]['email']))===$email&&$found[0]['full_name']===$name&&(!$phone||$phone===$found[0]['phone'])){
    $customer=$found[0]['id'];
+   if($birthdaySupported&&$birthday!==''&&$birthday!==$found[0]['birthday']){
+    if($found[0]['birthday']===''){
+     q($c,'UPDATE customers SET birthday=?,revision=revision+1 WHERE id=?',$birthday,$customer);
+     q($c,"INSERT INTO change_log(mutation_id,device_id,staff_id,entity,record_id,revision,operation) SELECT ?,'online-signup','signup','customer',id,revision,'upsert' FROM customers WHERE id=?",bin2hex(random_bytes(16)),$customer);
+    }else{$review=1;$customer=null;}
+   }
   }else $review=1;
   $c->commit();
   q($db,'INSERT INTO join_people(shop,email,location,customer,review,profile,subscribed,verified,opted) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(),IF(?,UTC_TIMESTAMP(),NULL)) ON DUPLICATE KEY UPDATE location=VALUES(location),customer=VALUES(customer),review=VALUES(review),profile=VALUES(profile),verified=UTC_TIMESTAMP(),subscribed=IF(VALUES(subscribed),1,subscribed),opted=COALESCE(VALUES(opted),opted),removed=IF(VALUES(subscribed),NULL,removed)',$id,$email,$loc,$customer,$review,$profile,(int)$opt,(int)$opt);
@@ -144,7 +152,7 @@ if($post&&$link){
 <?php else:?><label>First name<input name="first" autocomplete="given-name" required></label><label>Last name<input name="last" autocomplete="family-name" required></label>
 <label>Phone (optional)<input type="tel" name="phone" autocomplete="tel"></label>
 <?php if(!$fixed):?><label>Preferred location<select name="location" required><?php foreach($places as $k=>$v):?><option value="<?=h($k)?>"><?=h($v)?></option><?php endforeach?></select></label><?php endif?>
-<label>Birthday (optional, MM/DD)<input name="birthday" placeholder="MM/DD" maxlength="5"></label><label>Bowling hand (optional)<select name="hand"><option value="">Prefer not to say</option><option>Right</option><option>Left</option></select></label>
+<label>Birthday (optional, MM/DD)<input name="birthday" placeholder="MM/DD" maxlength="5" pattern="[0-9]{2}/[0-9]{2}"><small>Month and day only. Used for birthday specials if you opt in to shop emails.</small></label><label>Bowling hand (optional)<select name="hand"><option value="">Prefer not to say</option><option>Right</option><option>Left</option></select></label>
 <?php if(!$p['subscriber_limit']||q($db,'SELECT COUNT(*) FROM join_people WHERE shop=? AND subscribed=1',$id)->fetchColumn()<$p['subscriber_limit']):?>
 <label><input type="checkbox" name="promo" value="yes"> Send me news and special offers by email from <?=h($p['name'])?>. I can unsubscribe at any time.</label>
 <?php endif?><button>Complete registration</button><?php endif?></form>
