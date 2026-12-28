@@ -70,7 +70,8 @@ printf 'demo' > downloads/barnes-private/installers/0.6.0-beta.9/XFrames-Setup.e
 cd downloads/public_html
 for file in download/*.php;do php -l "$file";done
 cmp download/release.php ../../barnes-private/desktop-release.php
-php -r '$r=require "download/release.php"; if($r["version"]!=="0.6.0-beta.9"||isset($r["builds"]["apple"])||count($r["builds"])!==2)exit(1);'
+# Validate the checked-in production manifest before replacing it with the isolated CI fixture.
+php -r '$r=require "download/release.php"; if($r["version"]!==$version||!preg_match("/^\d+\.\d+\.\d+(-beta\.\d+)?$/D",$version)||array_keys($r["builds"])!==["windows","apple","intel"]||$priorVersions!==[])exit(1); $expected=["windows"=>"XFrames-Setup.exe","apple"=>"XFrames-Setup-arm64.dmg","intel"=>"XFrames-Setup-x64.dmg"]; foreach($r["builds"] as $platform=>$build){if(count($build)!==5||$build[0]!==$expected[$platform]||!is_int($build[1])||$build[1]<1||!preg_match("/^[a-f0-9]{64}$/D",$build[4]))exit(1);}'
 cat > download/release.php <<'PHP'
 <?php
 $version='0.6.0-beta.9';
