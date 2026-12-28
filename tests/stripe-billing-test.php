@@ -49,6 +49,9 @@ check(query('SELECT payment_url FROM bps_billing_invoices WHERE id=?',$id)->fetc
 function sessionFixture(array $r,string $mode):array {
     return ['id'=>'cs_'.$mode.'_mock1','payment_link'=>$r['link_id'],'livemode'=>$mode==='live','metadata'=>['bps_invoice'=>(string)$r['invoice'],'bps_nonce'=>$r['nonce']],'mode'=>'payment','currency'=>'usd','amount_total'=>2499,'status'=>'complete','payment_status'=>'paid','payment_intent'=>'pi_'.$mode.'_mock1'];
 }
+stripeBillingCheckForSend($live,['live'=>true],function($c,$m,$p){return ['id'=>'plink_live1','active'=>true,'livemode'=>true,'url'=>'https://buy.stripe.com/live_example'];});
+check(true,'Active live link verified before email');
+rejects(fn()=>stripeBillingCheckForSend($live,['live'=>true],function($c,$m,$p){return ['id'=>'plink_live1','active'=>false,'livemode'=>true,'url'=>'https://buy.stripe.com/live_example'];}),'Deactivated link cannot be emailed');
 $s=sessionFixture($test,'test');
 check(stripeBillingReconcile(['id'=>'evt_test1','livemode'=>false],$s,'test')==='paid','Test payment validated');
 check(query('SELECT status FROM bps_billing_invoices WHERE id=?',$id)->fetchColumn()==='draft','Test payment leaves real invoice unpaid');

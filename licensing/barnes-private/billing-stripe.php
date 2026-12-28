@@ -85,6 +85,12 @@ function stripeBillingCreate(int $id,string $mode,array $creds,callable $api): a
     $db->commit();
     return stripeBillingRow($id,$mode);
 }
+// Confirm the link is still active before sending. Stripe can disable it independently.
+function stripeBillingCheckForSend(array $r,array $creds,callable $api): void {
+    if(!stripeId($r['link_id']??null,'plink_')||$r['paid_at']||$r['issue'])throw new DomainException('Stripe link is not ready to send.');
+    $v=$api($creds,'GET','payment_links/'.$r['link_id']);
+    if(($v['id']??null)!==$r['link_id']||($v['active']??null)!==true||($v['livemode']??null)!==true||($v['url']??null)!==$r['link_url'])throw new DomainException('Stripe link is inactive or changed. Review it in Stripe before emailing.');
+}
 // Deactivate the link and expire unfinished Checkout Sessions before manual closing.
 // Refuse closure if Stripe reports a completed session (paid or still processing).
 // Caller holds the invoice and Stripe row locks. A failed request never changes the ledger.
