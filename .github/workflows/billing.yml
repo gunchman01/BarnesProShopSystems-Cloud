@@ -20,6 +20,8 @@ jobs:
           php -l tests/billing-test.php
           php -l licensing/barnes-private/admin-auth.php
           php -l licensing/barnes-private/billing-extra.php
+          php -l licensing/barnes-private/customer-billing.php
+          php -l licensing/public_html/shop-billing.php
           php -l licensing/barnes-private/billing-notices.php
           php -l licensing/barnes-private/billing-stripe.php
           php -l licensing/barnes-private/billing-stripe.example.php
@@ -31,7 +33,7 @@ jobs:
           sudo systemctl start mysql
           root() { MYSQL_PWD=root mysql -uroot "$@"; }
           root -e "CREATE DATABASE barnesps_management; CREATE USER 'billing_test'@'localhost' IDENTIFIED BY 'billing_test'; GRANT ALL ON barnesps_management.* TO 'billing_test'@'localhost';"
-          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql billing-custom.sql billing-custom.sql billing-adhoc.sql billing-adhoc.sql billing-admin-enhancements.sql billing-admin-enhancements.sql billing-visibility.sql billing-visibility.sql; do root < "licensing/$file"; done
+          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql billing-custom.sql billing-custom.sql billing-adhoc.sql billing-adhoc.sql billing-admin-enhancements.sql billing-admin-enhancements.sql billing-visibility.sql billing-visibility.sql billing-customer-portal.sql billing-customer-portal.sql; do root < "licensing/$file"; done
       - name: Verify billing schedules, ledger and mock emails
         run: |
           php tests/billing-test.php

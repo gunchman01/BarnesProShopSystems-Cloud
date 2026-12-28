@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/billing.php';
 require_once __DIR__.'/billing-stripe.php';
 require_once __DIR__.'/billing-extra.php';
+require_once __DIR__.'/customer-billing.php';
 
 function billingRedirect(string $notice,int $invoice=0,int $schedule=0): never {
     $_SESSION['billing_notice']=$notice;
@@ -19,11 +20,11 @@ function billingPost(string $field): string {
     return trim($v);
 }
 try {
-    foreach(['bps_billing_profiles','bps_billing_invoices','bps_billing_events','bps_billing_custom_rates','bps_billing_notices','bps_billing_hidden'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 1');
+    foreach(['bps_billing_profiles','bps_billing_invoices','bps_billing_events','bps_billing_custom_rates','bps_billing_notices','bps_billing_hidden','bps_billing_portal_access','bps_billing_renewals','bps_billing_upgrade_requests'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 1');
     query('SELECT invoice_kind,description,adhoc_request,subscription_period_start FROM bps_billing_invoices LIMIT 1');
 } catch(Throwable $err) {
     http_response_code(503);
-    exit('Billing is not installed yet. Import billing.sql, billing-custom.sql, billing-adhoc.sql billing-admin-enhancements.sql and billing-visibility.sql into the management database and verify table permissions. Shop licensing is unchanged.');
+    exit('Billing is not installed yet. Import billing.sql, billing-custom.sql, billing-adhoc.sql billing-admin-enhancements.sql billing-visibility.sql and billing-customer-portal.sql into the management database and verify table permissions. Shop licensing is unchanged.');
 }
 if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['pdf'])){
     $pdfId=filter_var($_GET['pdf'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -51,6 +52,16 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $db->beginTransaction();
             $invoice=billingCreateAdhoc($shopId,billingPost('email'),billingPost('description'),billingPost('amount'),billingPost('due_date'),$today,billingPost('request'));
             $db->commit();billingRedirect('One-time invoice draft ready. Nothing emailed; subscription schedule and license unchanged.',$invoice);
+        }
+        if($op==='review_upgrade'){
+            if(billingPost('approve')!=='yes')throw new DomainException('Confirm the review outcome.');
+            $db->beginTransaction();billingReviewUpgrade($id,billingPost('result'));$db->commit();
+            billingRedirect('Upgrade request reviewed. License and invoices are unchanged by this action.');
+        }
+        if($op==='portal_access'){
+            if(billingPost('approve')!=='yes')throw new DomainException('Confirm the portal access change.');
+            $db->beginTransaction();billingPortalGrant($id,billingPost('portal_enabled')==='yes');$db->commit();
+            billingRedirect('Customer billing portal access updated.',0,$id);
         }
         if($op==='profile'){
             $db->beginTransaction();
@@ -135,6 +146,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $db->commit();billingRedirect($kind==='deleted'?'Draft deleted and moved to Trash. Its invoice number and schedule history are retained.':'Invoice archived. Financial records and any outstanding balance are unchanged.');
         }
         if(billingHidden($id,true)!==null)throw new DomainException('Restore the invoice before making changes.');
+        if($op==='approve_renewal'){
+            if(billingPost('approve')!=='yes')throw new DomainException('Confirm this license renewal.');
+            $end=billingApproveRenewal($i,$today);
+            $db->commit();billingRedirect('License renewed through '.$end.'.',$id);
+        }
         if($op==='edit'){
             if($i['status']!=='draft')throw new DomainException('Only drafts can be edited.');
             $email=billingPost('email');$url=$liveStripe?$i['payment_url']:billingPost('payment_url');
@@ -214,15 +230,15 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         throw new DomainException('Unknown billing action.');
     }catch(DomainException $err){
         if($db->inTransaction())$db->rollBack();
-        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','delete_draft','archive_invoice','restore_invoice'],true)?$id:0,($op??'')==='profile'?$id:0);
+        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','delete_draft','archive_invoice','restore_invoice','approve_renewal'],true)?$id:0,in_array($op??'',['profile','portal_access'],true)?$id:0);
     }catch(Throwable $err){
         if($db->inTransaction())$db->rollBack();
         error_log('BPS billing operation failed at '.basename($err->getFile()).':'.$err->getLine());
-        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','delete_draft','archive_invoice','restore_invoice'],true)?$id:0,($op??'')==='profile'?$id:0);
+        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','delete_draft','archive_invoice','restore_invoice','approve_renewal'],true)?$id:0,in_array($op??'',['profile','portal_access'],true)?$id:0);
     }
 }
 $notice=$_SESSION['billing_notice']??'';unset($_SESSION['billing_notice']);
-$profiles=query('SELECT s.id,s.name,s.enabled AS license_enabled,s.expires,p.package_name,p.cycle,p.founder_number,p.founder_end,b.email,b.next_date,b.anchor_day,b.terms_days,b.enabled,c.cycle AS custom_cycle,c.amount_cents AS custom_amount FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN bps_billing_profiles b ON b.shop=s.id LEFT JOIN bps_billing_custom_rates c ON c.shop=s.id LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL ORDER BY s.name')->fetchAll();
+$profiles=query('SELECT s.id,s.name,s.enabled AS license_enabled,s.expires,p.package_name,p.cycle,p.founder_number,p.founder_end,b.email,b.next_date,b.anchor_day,b.terms_days,b.enabled,c.cycle AS custom_cycle,c.amount_cents AS custom_amount,g.enabled AS portal_enabled,g.email AS portal_email FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN bps_billing_profiles b ON b.shop=s.id LEFT JOIN bps_billing_custom_rates c ON c.shop=s.id LEFT JOIN bps_billing_portal_access g ON g.shop=s.id LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL ORDER BY s.name')->fetchAll();
 [$mrr,$mrrCount,$mrrExcluded]=billingMrr($profiles,$packages,$today);
 $totals=query("SELECT COUNT(*) AS total,COALESCE(SUM(IF(status='draft',amount_cents,0)),0) AS drafts,COALESCE(SUM(IF(status IN ('sending','sent','uncertain'),amount_cents,0)),0) AS outstanding,COALESCE(SUM(IF(status='sent' AND due_date<?,amount_cents,0)),0) AS overdue,COALESCE(SUM(IF(status='paid',amount_cents,0)),0) AS paid FROM bps_billing_invoices i LEFT JOIN bps_billing_hidden h ON h.invoice=i.id WHERE h.kind IS NULL OR h.kind='archived'",$today)->fetch();
 $status=is_string($_GET['status']??null)?$_GET['status']:'all';
@@ -241,7 +257,7 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 ?>
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Billing &amp; invoices</title><link rel="icon" href="/bps-logo.png"><link rel="stylesheet" href="portal.css?v=billing1"></head><body><main>
 <header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><a href="./">Shop licenses</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
-<h1>Billing &amp; invoices</h1><p>Monthly and annual subscriptions · One-time invoices · USD · Review drafts before emailing. Payments do not automatically extend licenses.</p>
+<h1>Billing &amp; invoices</h1><p>Monthly and annual subscriptions · One-time invoices · USD · Review drafts before emailing. Paid subscription licenses renew only after owner approval.</p>
 <div id="billing-notice"><?php if($notice):?><aside role="status"><?=e($notice)?></aside><?php endif?></div>
 <?php if(!$stripeCreds):?><aside>Automatic Stripe links are disabled. <?=e($stripeIssue??'Check the private Stripe configuration.')?> Manual payment links remain available.</aside><?php else:?><aside>Stripe <?=e(strtoupper($stripeMode))?> mode. <?= $stripeMode==='test'?'Test links cannot be sent as actual invoices or mark them paid.':'Live links accept a one-time payment; email approval remains separate.'?></aside><?php endif?>
 <?php if(!$mailConfig):?><aside>Invoice email is disabled until the private billing mail configuration is enabled. You can still prepare invoices.</aside><?php elseif($isTest):?><aside>Test mode: emails go only to <?=e($mailConfig['test_recipient'])?>; invoices remain drafts.</aside><?php endif?>
@@ -283,11 +299,22 @@ billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="
 <?php if($liveStripe&&in_array($i['status'],['draft','sent','uncertain'],true)):?><p>Stripe-managed invoice: successful payments update BPS automatically. Manual payment or void will first deactivate the Stripe link and verify that no Checkout Sessions are payable or completed.</p><?php endif?>
 <?php if(in_array($i['status'],['draft','sent','uncertain'],true)):?><details><summary>Record payment or void invoice</summary><?php billingForm('paid',$iid)?><label>Payment reference<input required name="reference" maxlength="160" placeholder="Stripe payment ID or other payment reference"></label><label><input required type="checkbox" name="approve" value="yes"> Full payment received</label><button>Mark paid</button></form><hr><?php billingForm('void',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Void this unpaid invoice; retain its history</label><button class="quiet">Void invoice</button></form></details><?php endif?>
 <?php if($i['status']==='sending'):billingForm('review',$iid)?><label><input required type="checkbox" name="approve" value="yes"> I checked the mail transport; mark for manual review (after 15 minutes)</label><button class="quiet">Mark uncertain</button></form><?php endif?>
-<?php if($i['status']==='paid'):?><p>Payment recorded <?=e($i['paid_at'])?> UTC · <?=e($i['payment_reference'])?></p><?php endif?>
+<?php if($i['status']==='paid'):?><p>Payment recorded <?=e($i['paid_at'])?> UTC · <?=e($i['payment_reference'])?></p>
+<?php if(!billingIsAdhoc($i)): $renewal=query('SELECT * FROM bps_billing_renewals WHERE invoice=?',$iid)->fetch();?>
+<?php if($renewal):?><p>License renewal approved through <?=e($renewal['new_expiry'])?>.</p>
+<?php else: $renewShop=query('SELECT s.*,p.package_name,p.cycle FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id WHERE s.id=?',$i['shop'])->fetch();?>
+<?php if($renewShop&&!query('SELECT shop FROM pilot_archive WHERE shop=?',$i['shop'])->fetchColumn()):?>
+<?php try{$newExpiry=billingRenewalExpiry($i,$renewShop,$today);?><?php billingForm('approve_renewal',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Extend the license from <?=e($renewShop['expires'])?> through <?=e($newExpiry)?> based on this paid subscription</label><button>Approve license renewal</button></form><?php }catch(DomainException $err){?><p><?=e($err->getMessage())?></p><?php }?><?php endif?>
+<?php endif?><?php endif?><?php endif?>
 <?php endif /* not hidden */?>
 <details><summary>Notice delivery history</summary><?php foreach(query('SELECT kind,status,attempted_at FROM bps_billing_notices WHERE invoice=? ORDER BY id DESC',$iid)->fetchAll() as $n):?><p><?=e($n['kind'])?> · <?=e($n['status'])?> · <?=e($n['attempted_at'])?> UTC</p><?php endforeach?></details>
 <details><summary>Invoice activity</summary><?php foreach(query('SELECT event,occurred FROM bps_billing_events WHERE invoice=? ORDER BY id DESC',$iid)->fetchAll() as $event):?><p><?=e($event['occurred'])?> UTC · <?=e(str_replace('_',' ',$event['event']))?></p><?php endforeach?></details>
 </section><?php endif?>
+<section><h2>Package upgrade requests</h2>
+<?php $requests=query("SELECT r.*,s.name FROM bps_billing_upgrade_requests r LEFT JOIN pilot_shops s ON s.id=r.shop WHERE r.status='pending' ORDER BY r.created_at LIMIT 100")->fetchAll();?>
+<?php if(!$requests):?><p>No pending package upgrades.</p><?php endif?>
+<?php foreach($requests as $r):?><details><summary><?=e($r['name']??('Shop #'.$r['shop']))?> · <?=e(ucfirst($r['from_package']))?> → <?=e(ucfirst($r['requested_package']))?> / <?=e($r['requested_cycle'])?> </summary><p>Requested by <?=e($r['requested_by'])?> on <?=e($r['created_at'])?> UTC. Review pricing, change the shop license if agreed, and prepare any invoice separately.</p>
+<?php billingForm('review_upgrade',(int)$r['id'])?><label>Outcome<select name="result"><option value="handled">Handled separately</option><option value="declined">Declined</option></select></label><label><input required type="checkbox" name="approve" value="yes"> Confirm review; this does not change the package or charge the shop</label><button class="quiet">Save review</button></form></details><?php endforeach?></section>
 <section><h2>Automatic billing notices</h2>
 <?php if($mailConfig&&billingNoticeLive($mailConfig,$stripeConfig)&&billingAutomationSince($mailConfig,$today)):?><p>Enabled in private configuration since <?=e(billingAutomationSince($mailConfig,$today))?>. Requires the scheduled billing-notices job on AOD. One payment confirmation per paid invoice and one reminder after seven days overdue. Uncertain emails are never retried automatically.</p><?php else:?><p>Disabled or in test mode. No automatic customer emails. After successful live testing, configure the private notice settings and schedule the AOD job.</p><?php endif?></section>
 <section id="adhoc"><h2>New ad hoc invoice</h2><p>Bill a shop for a one-time enhancement, setup, training or other agreed charge. Review the draft before sending.</p>
@@ -301,6 +328,8 @@ billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="
 <?php foreach($profiles as $s):$id=(int)$s['id'];$due=$s['enabled']&&$s['next_date']<=$today;$customEligible=billingCustomEligible($s);?>
 <details <?= (int)($_GET['schedule']??0)===$id?'open':''?>><summary><?=e($s['name'])?> · <?=e(ucfirst($s['package_name']??'custom'))?> / <?=e($s['cycle']??'manual')?> · <?=!$s['enabled']?'Not scheduled':($due?'Due: ':'Next: ').e($s['next_date'])?><?php if($customEligible&&$s['custom_amount']!==null):?> · <?=billingMoney((int)$s['custom_amount'])?> / <?=e($s['custom_cycle'])?><?php endif?></summary>
 <?php billingForm('profile',$id)?><label>Billing email<input required type="email" name="email" maxlength="254" value="<?=e($s['email']??'')?>"></label><label>Next service period starts<input required type="date" name="next_date" value="<?=e($s['next_date']??$today)?>"></label><label>Payment terms (days)<input type="number" name="terms" required min="0" max="90" value="<?=e($s['terms_days']??0)?>"></label><?php if($customEligible):?><label>Custom billing cycle<select name="custom_cycle"><option value="monthly" <?=$s['custom_cycle']!=='annual'?'selected':''?>>Monthly</option><option value="annual" <?=$s['custom_cycle']==='annual'?'selected':''?>>Yearly</option></select></label><label>Custom amount (USD)<input type="number" name="custom_amount" min="0.50" max="999999.99" step="0.01" value="<?=e($s['custom_amount']!==null?number_format((int)$s['custom_amount']/100,2,'.',''):'')?>" placeholder="e.g. 35.00"></label><?php endif?><label><input type="checkbox" name="enabled" <?=$s['enabled']?'checked':''?>> Include in due billing</label><button>Save schedule</button></form>
+<p>Customer portal: <?=!empty($s['portal_enabled'])&&strtolower((string)$s['portal_email'])===strtolower((string)$s['email'])?'Enabled for '.e($s['portal_email']):'Disabled'?> · <a href="shop-billing.php" target="_blank" rel="noopener noreferrer">Open customer portal</a></p>
+<?php billingForm('portal_access',$id)?><label>Portal access<select name="portal_enabled"><option value="no" <?=empty($s['portal_enabled'])?'selected':''?>>Disabled</option><option value="yes" <?=!empty($s['portal_enabled'])?'selected':''?>>Allow saved billing email</option></select></label><label><input required type="checkbox" name="approve" value="yes"> Confirm this access setting</label><button class="quiet">Save portal access</button></form>
 <?php if($due):billingForm('generate',$id)?><button class="quiet">Generate next invoice</button></form><?php endif?></details><?php endforeach?>
 </section>
 <section id="ledger"><header><h2>Invoice ledger</h2><form method="get" action="./"><input type="hidden" name="billing" value="1"><label>View<select name="view"><?php foreach($views as $key=>$label):?><option value="<?=e($key)?>" <?=$key===$view?'selected':''?>><?=e($label)?></option><?php endforeach?></select></label><label>Status<select name="status"><?php foreach($allowed as $opt):?><option value="<?=e($opt)?>" <?=$opt===$status?'selected':''?>><?=e(ucfirst($opt))?></option><?php endforeach?></select></label><button class="quiet">Filter</button></form></header>

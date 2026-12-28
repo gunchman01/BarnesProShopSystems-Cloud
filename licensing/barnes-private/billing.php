@@ -122,6 +122,7 @@ function billingMailConfig(): ?array {
     return $m;
 }
 function billingNoticeMessage(array $i,string $kind): array {
+    if($kind==='portal_link')return ['BPS secure billing sign-in',"Barnes Pro Shop Systems (BPS)\n\nUse this one-time link to sign in to your billing portal. It expires in 15 minutes.\n".$i['portal_url']."\n\nIf you did not request this link, ignore this email."];
     if($kind==='receipt'){
         return ['BPS payment confirmation '.billingNumber($i),"Barnes Pro Shop Systems (BPS)\nPayment received\nInvoice: ".billingNumber($i)."\nBill to: ".$i['shop_name']."\nAmount paid (USD): ".billingMoney((int)$i['amount_cents'])."\nPayment received: ".($i['paid_at']??'')." UTC\n\nThank you for your payment and for choosing BPS."];
     }
