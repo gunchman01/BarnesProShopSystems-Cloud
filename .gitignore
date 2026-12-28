@@ -14,3 +14,5 @@
 /exports/
 /private/
 /vendor/
+**/billing-stripe-config.php
+**/billing-mail.php

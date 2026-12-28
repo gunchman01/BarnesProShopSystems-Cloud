@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/billing.php';
+require_once __DIR__.'/billing-stripe.php';
 
 function billingRedirect(string $notice,int $invoice=0): never {
     $_SESSION['billing_notice']=$notice;
@@ -24,6 +25,11 @@ try {
 }
 $mailConfig=billingMailConfig();
 $isTest=isset($mailConfig['test_recipient']);
+$stripeReady=stripeBillingReady();
+if(!$stripeReady){http_response_code(503);exit('Install stripe-billing.sql and verify permissions before using this billing update. Shop licensing is unchanged.');}
+$stripeConfig=stripeBillingConfig();
+$stripeMode=$stripeConfig['mode']??'test';
+$stripeCreds=stripeBillingCredentials($stripeConfig,$stripeMode);
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $id=0;
     try {
@@ -56,6 +62,14 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             }
             billingRedirect($created.' draft invoice(s) created. Nothing emailed. '.implode(' ',$errors),$op==='generate'&&$created?$invoice:0);
         }
+        if($op==='stripe_create'){
+            if(!$stripeReady||!$stripeCreds)throw new DomainException('Configure Stripe privately before generating a payment link.');
+            if(billingPost('approve')!=='yes')throw new DomainException('Confirm creation of this one-time Stripe payment link.');
+            $shopId=query('SELECT shop FROM bps_billing_invoices WHERE id=?',$id)->fetchColumn();
+            if(!$shopId||!query('SELECT id FROM pilot_shops WHERE id=?',$shopId)->fetchColumn()||query('SELECT shop FROM pilot_archive WHERE shop=?',$shopId)->fetchColumn())throw new DomainException('Shop unavailable.');
+            stripeBillingCreate($id,$stripeMode,$stripeCreds,'stripeBillingApi');
+            billingRedirect($stripeMode==='test'?'Stripe test link ready. It cannot mark the actual invoice paid.':'Stripe link created for this exact invoice amount. Review and approve the email separately.',$id);
+        }
         // Lock parent before invoice where possible, consistent with generation.
         $db->beginTransaction();
         $shopId=query('SELECT shop FROM bps_billing_invoices WHERE id=?',$id)->fetchColumn();
@@ -64,9 +78,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         $archived=query('SELECT shop FROM pilot_archive WHERE shop=?',$shopId)->fetchColumn();
         $i=query('SELECT * FROM bps_billing_invoices WHERE id=? FOR UPDATE',$id)->fetch();
         if(!$i)throw new DomainException('Invoice unavailable.');
+        $liveStripe=stripeBillingRow($id,'live',true);
+        $testStripe=stripeBillingRow($id,'test',true);
         if($op==='edit'){
             if($i['status']!=='draft')throw new DomainException('Only drafts can be edited.');
-            $email=billingPost('email');$url=billingPost('payment_url');
+            $email=billingPost('email');$url=$liveStripe?$i['payment_url']:billingPost('payment_url');
             if(!billingEmail($email)||($url!==''&&!billingUrl($url)))throw new DomainException('Enter a valid email and HTTPS payment link.');
             query('UPDATE bps_billing_invoices SET email=?,payment_url=? WHERE id=?',$email,$url,$id);
             billingEvent($id,'draft_updated');
@@ -74,8 +90,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         }
         if($op==='send'){
             if($i['status']!=='draft'||!$shop||$archived)throw new DomainException('Only an active shop’s draft invoice can be sent.');
+            if($liveStripe&&(!$liveStripe['link_id']||$i['payment_url']!==$liveStripe['link_url']||$liveStripe['issue']||$liveStripe['paid_at']))throw new DomainException('Resolve the Stripe link status before emailing.');
             if(!$mailConfig)throw new DomainException('Configure the private billing mail transport before sending.');
+            if($isTest&&$testStripe&&$testStripe['link_url'])$i['payment_url']=$testStripe['link_url'];
             if(!billingUrl($i['payment_url'])||!billingEmail($i['email']))throw new DomainException('Save a valid payment link and recipient before sending.');
+            if(!$isTest&&((($testStripe['link_url']??null)===$i['payment_url'])||str_starts_with($i['payment_url'],'https://buy.stripe.com/test_')))throw new DomainException('A Stripe test link cannot be sent to a real customer.');
+            if($isTest&&$liveStripe&&(!$testStripe||!$testStripe['link_url']))throw new DomainException('Generate a Stripe test link before sending test mail.');
             if(billingPost('approve')!=='yes')throw new DomainException('Approve the invoice before sending.');
             if($isTest){
                 // Never mark a test as a sent customer invoice.
@@ -97,12 +117,24 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if(!in_array($i['status'],['sent','uncertain','draft'],true)||billingPost('approve')!=='yes')throw new DomainException('Confirm payment was actually received.');
             $ref=billingPost('reference');
             if($ref===''||strlen($ref)>160||preg_match('/[[:cntrl:]]/',$ref))throw new DomainException('Enter a payment reference (up to 160 bytes).');
+            if($liveStripe){
+                $liveCreds=stripeBillingCredentials($stripeConfig,'live');
+                if(!$liveCreds)throw new DomainException('Live Stripe credentials are needed to safely deactivate this link.');
+                stripeBillingClose($liveStripe,$liveCreds,'stripeBillingApi');
+                billingEvent($id,'stripe_link_deactivated');
+            }
             query("UPDATE bps_billing_invoices SET status='paid',paid_at=UTC_TIMESTAMP(),payment_reference=? WHERE id=?",$ref,$id);
             billingEvent($id,'payment_recorded');
             $db->commit();billingRedirect('Payment recorded. License access and expiration are unchanged.',$id);
         }
         if($op==='void'){
             if(!in_array($i['status'],['draft','sent','uncertain'],true)||billingPost('approve')!=='yes')throw new DomainException('Confirm voiding an unpaid invoice.');
+            if($liveStripe){
+                $liveCreds=stripeBillingCredentials($stripeConfig,'live');
+                if(!$liveCreds)throw new DomainException('Live Stripe credentials are needed to safely deactivate this link.');
+                stripeBillingClose($liveStripe,$liveCreds,'stripeBillingApi');
+                billingEvent($id,'stripe_link_deactivated');
+            }
             query("UPDATE bps_billing_invoices SET status='void',voided_at=UTC_TIMESTAMP() WHERE id=?",$id);
             billingEvent($id,'voided');
             $db->commit();billingRedirect('Invoice voided and retained in history. No refund or license change was made.',$id);
@@ -115,11 +147,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         throw new DomainException('Unknown billing action.');
     }catch(DomainException $err){
         if($db->inTransaction())$db->rollBack();
-        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review'],true)?$id:0);
+        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create'],true)?$id:0);
     }catch(Throwable $err){
         if($db->inTransaction())$db->rollBack();
         error_log('BPS billing operation failed at '.basename($err->getFile()).':'.$err->getLine());
-        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review'],true)?$id:0);
+        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create'],true)?$id:0);
     }
 }
 $notice=$_SESSION['billing_notice']??'';unset($_SESSION['billing_notice']);
@@ -139,17 +171,29 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><a href="./">Shop licenses</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <h1>Billing &amp; invoices</h1><p>Monthly and annual subscriptions · USD · Review drafts before emailing. Payments do not automatically extend licenses.</p>
 <?php if($notice):?><aside role="status"><?=e($notice)?></aside><?php endif?>
+<?php if(!$stripeReady):?><aside>Stripe integration is not installed. Import stripe-billing.sql; manual payment links remain available.</aside><?php elseif(!$stripeCreds):?><aside>Automatic Stripe links are disabled. Complete private Stripe configuration; manual payment links remain available.</aside><?php else:?><aside>Stripe <?=e(strtoupper($stripeMode))?> mode. <?= $stripeMode==='test'?'Test links cannot be sent as actual invoices or mark them paid.':'Live links accept a one-time payment; email approval remains separate.'?></aside><?php endif?>
 <?php if(!$mailConfig):?><aside>Invoice email is disabled until the private billing mail configuration is enabled. You can still prepare invoices.</aside><?php elseif($isTest):?><aside>Test mode: emails go only to <?=e($mailConfig['test_recipient'])?>; invoices remain drafts.</aside><?php endif?>
 <div class="shop-metrics billing-metrics"><?php foreach(['drafts'=>'Drafts','outstanding'=>'Outstanding / review','overdue'=>'Overdue','paid'=>'Recorded payments'] as $k=>$label):?><div><small><?=e($label)?></small><strong><?=billingMoney((int)$totals[$k])?></strong></div><?php endforeach?></div>
-<?php if($detail): $i=$detail;$iid=(int)$i['id'];?>
+<?php if($detail): $i=$detail;$iid=(int)$i['id'];$liveStripe=$stripeReady?stripeBillingRow($iid,'live'):null;$testStripe=$stripeReady?stripeBillingRow($iid,'test'):null;?>
 <section id="invoice"><header><h2><?=e(billingNumber($i))?></h2><b><?=e(ucfirst($i['status']))?></b><a href="./?billing=1#ledger">Close invoice</a></header>
 <p><?=e($i['shop_name'])?> · <?=e(ucfirst($i['package_name']))?> · <?=e($i['cycle'])?> · <?=e($i['period_start'])?> through <?=e($i['period_end'])?></p>
 <h2><?=billingMoney((int)$i['amount_cents'])?> USD</h2><p>Due <?=e($i['due_date'])?> · Recipient <?=e($i['email'])?></p>
 <?php if($i['status']==='draft'): ?>
-<?php billingForm('edit',$iid)?><label>Invoice recipient<input required type="email" name="email" maxlength="254" value="<?=e($i['email'])?>"></label><label>Stripe payment link (HTTPS)<input type="url" name="payment_url" maxlength="2048" value="<?=e($i['payment_url'])?>" placeholder="Paste the Stripe link for this invoice"></label><button>Save draft</button></form>
+<?php billingForm('edit',$iid)?><label>Invoice recipient<input required type="email" name="email" maxlength="254" value="<?=e($i['email'])?>"></label><?php if(!$liveStripe):?><label>Manual Stripe payment link (HTTPS)<input type="url" name="payment_url" maxlength="2048" value="<?=e($i['payment_url'])?>" placeholder="Paste a link or generate one below"></label><?php else:?><p>Payment link is managed by Stripe.</p><?php endif?><button>Save draft</button></form>
 <?php endif?>
-<h3>Email preview</h3><?php [$subject,$body]=billingMessage($i);?><p><strong>Subject:</strong> <?=e($subject)?></p><pre class="billing-preview"><?=e($body)?></pre>
-<?php if($i['status']==='draft'&&$mailConfig&&billingUrl($i['payment_url'])):billingForm('send',$iid)?><label><input required type="checkbox" name="approve" value="yes"> I verified recipient, payment link, amount and billing period.</label><button><?=$isTest?'Send test email':'Approve &amp; send invoice'?></button></form><?php endif?>
+<?php if($stripeReady):?>
+<h3>Stripe payment</h3>
+<?php foreach(['live'=>$liveStripe,'test'=>$testStripe] as $mode=>$link):if(!$link)continue;?>
+<p><strong><?=e(ucfirst($mode))?>:</strong> <?= $link['paid_at']?'Payment confirmed':($link['link_id']?'Link created':'Request reserved; retry within 20 hours')?><?php if($link['link_url']&&!$link['paid_at']&&($mode==='test'||!in_array($i['status'],['paid','void'],true))):?> · <a href="<?=e($link['link_url'])?>" target="_blank" rel="noopener noreferrer">Open <?=e($mode)?> Stripe checkout</a><?php endif?></p>
+<?php if($link['issue']):?><aside><?=e($link['issue'])?></aside><?php endif?>
+<?php endforeach?>
+<?php $current=$stripeMode==='live'?$liveStripe:$testStripe;
+if($i['status']==='draft'&&$stripeCreds&&!($current['link_id']??null)&&($stripeMode==='test'||$i['payment_url']==='')):
+billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Create a <?=e($stripeMode)?> one-time Stripe link for <?=billingMoney((int)$i['amount_cents'])?></label><button><?= $stripeMode==='test'?'Generate test payment link':'Generate Stripe payment link'?></button></form><?php endif?>
+<?php endif?>
+<h3>Email preview</h3><?php $preview=$i;if($isTest&&$testStripe&&$testStripe['link_url'])$preview['payment_url']=$testStripe['link_url'];[$subject,$body]=billingMessage($preview);?><p><strong>Subject:</strong> <?=e($subject)?></p><pre class="billing-preview"><?=e($body)?></pre>
+<?php if($i['status']==='draft'&&$mailConfig&&billingUrl($preview['payment_url'])):billingForm('send',$iid)?><label><input required type="checkbox" name="approve" value="yes"> I verified recipient, payment link, amount and billing period.</label><button><?=$isTest?'Send test email':'Approve &amp; send invoice'?></button></form><?php endif?>
+<?php if($liveStripe&&in_array($i['status'],['draft','sent','uncertain'],true)):?><p>Stripe-managed invoice: successful payments update BPS automatically. Manual payment or void will first deactivate the Stripe link and verify that no Checkout Sessions are payable or completed.</p><?php endif?>
 <?php if(in_array($i['status'],['draft','sent','uncertain'],true)):?><details><summary>Record payment or void invoice</summary><?php billingForm('paid',$iid)?><label>Payment reference<input required name="reference" maxlength="160" placeholder="Stripe payment ID or other payment reference"></label><label><input required type="checkbox" name="approve" value="yes"> Full payment received</label><button>Mark paid</button></form><hr><?php billingForm('void',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Void this unpaid invoice; retain its history</label><button class="quiet">Void invoice</button></form></details><?php endif?>
 <?php if($i['status']==='sending'):billingForm('review',$iid)?><label><input required type="checkbox" name="approve" value="yes"> I checked the mail transport; mark for manual review (after 15 minutes)</label><button class="quiet">Mark uncertain</button></form><?php endif?>
 <?php if($i['status']==='paid'):?><p>Payment recorded <?=e($i['paid_at'])?> UTC · <?=e($i['payment_reference'])?></p><?php endif?>

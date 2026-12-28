@@ -18,12 +18,18 @@ jobs:
           php -l licensing/barnes-private/billing-panel.php
           php -l licensing/barnes-private/billing-mail.example.php
           php -l tests/billing-test.php
+          php -l licensing/barnes-private/billing-stripe.php
+          php -l licensing/barnes-private/billing-stripe.example.php
+          php -l licensing/public_html/stripe-webhook.php
+          php -l tests/stripe-billing-test.php
       - name: Prepare disposable management ledger
         run: |
           test "$GITHUB_ACTIONS" = true && test "$RUNNER_ENVIRONMENT" = github-hosted || exit 2
           sudo systemctl start mysql
           root() { MYSQL_PWD=root mysql -uroot "$@"; }
           root -e "CREATE DATABASE barnesps_management; CREATE USER 'billing_test'@'localhost' IDENTIFIED BY 'billing_test'; GRANT ALL ON barnesps_management.* TO 'billing_test'@'localhost';"
-          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql; do root < "licensing/$file"; done
+          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql; do root < "licensing/$file"; done
       - name: Verify billing schedules, ledger and mock emails
-        run: php tests/billing-test.php
+        run: |
+          php tests/billing-test.php
+          php tests/stripe-billing-test.php

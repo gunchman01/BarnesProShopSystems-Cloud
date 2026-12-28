@@ -20,3 +20,6 @@ After checking delivery and the Stripe link and amount, remove the test_recipien
 - When Stripe confirms receipt of full payment, enter the payment reference and mark paid. Adjust the shop license expiry manually as before. Void unpaid invoices only; voiding does not refund money or invalidate a Stripe payment link. Disable/cancel that link separately if needed. Correcting a voided period or handling partial payments requires manual administration; no replacement invoices are automatically generated.
 - The ledger shows total, draft, outstanding, overdue, paid and void states. Sending and uncertain statuses require manual review. Test mail leaves a draft; actual approved send is reserved before transport submission to guard against duplicates.
 - Rollback: restore prior index.php and portal.css. Keep billing tables to preserve history; no data migration or license changes are needed.
+
+## Stripe integration update
+For automatic Stripe payment-link generation and confirmed-payment reconciliation, follow STRIPE-BILLING.md. The Stripe-enabled billing panel requires the additive stripe-billing.sql migration before uploading it.
