@@ -255,7 +255,7 @@ $offset=($page-1)*50;
 $invoices=query('SELECT i.*,h.kind AS hidden_kind,t.paid_at AS test_paid_at,t.issue AS test_issue FROM bps_billing_invoices i LEFT JOIN bps_billing_hidden h ON h.invoice=i.id LEFT JOIN bps_billing_stripe t ON t.invoice=i.id AND t.mode=\'test\' WHERE '.$where.' ORDER BY i.id DESC LIMIT 50 OFFSET '.$offset,...$args)->fetchAll();
 $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE id=?',(int)$_GET['invoice'])->fetch():false;
 ?>
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Billing &amp; invoices</title><link rel="icon" href="/bps-logo.png"><link rel="stylesheet" href="portal.css?v=billing1"></head><body><main>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Billing &amp; invoices</title><link rel="icon" type="image/png" href="/bps-logo.png?v=bps1"><link rel="stylesheet" href="portal.css?v=billing1"></head><body><main>
 <header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><a href="./">Shop licenses</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <h1>Billing &amp; invoices</h1><p>Monthly and annual subscriptions · One-time invoices · USD · Review drafts before emailing. Paid subscription licenses renew only after owner approval.</p>
 <div id="billing-notice"><?php if($notice):?><aside role="status"><?=e($notice)?></aside><?php endif?></div>

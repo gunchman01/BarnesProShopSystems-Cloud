@@ -92,7 +92,7 @@ if($shops){
     $invoices=billingPortalInvoices($email,$shopId,50,($page-1)*50);
 }
 ?>
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Shop billing</title><link rel="icon" href="/bps-logo.png"><link rel="stylesheet" href="portal.css"></head><body><main>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Shop billing</title><link rel="icon" type="image/png" href="/bps-logo.png?v=bps1"><link rel="stylesheet" href="portal.css"></head><body><main>
 <header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><?php if($email!==''):shopBillingForm('logout')?><button class="quiet">Sign out</button></form><?php endif?></header>
 <h1>Shop billing</h1>
 <?php if($notice):?><aside role="status"><?=h($notice)?></aside><?php endif?>
