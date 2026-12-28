@@ -111,10 +111,19 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if(!$isTest||!$mailConfig||billingPost('approve')!=='yes')throw new DomainException('Test recipient and approval required.');
             $i=query('SELECT * FROM bps_billing_invoices WHERE id=?',$id)->fetch();
             $r=stripeBillingRow($id,'test');
+            $c=billingCardChargeRow($id);if($c&&$c['status']==='succeeded')$r=['paid_at'=>$c['paid_at'],'issue'=>null];
             if(!$i||!$r||!$r['paid_at']||$r['issue'])throw new DomainException('No confirmed sandbox payment.');
             $i['paid_at']=$r['paid_at'];
             [$ok,$issue]=billingMailSubmit($i,$mailConfig,null,'receipt');
             billingRedirect($ok?'Test payment confirmation accepted. Actual invoice unchanged.':$issue,$id);
+        }
+        if(in_array($op,['card_charge','card_check','card_cancel'],true)){
+            if(billingPost('approve')!=='yes')throw new DomainException('Explicit approval required for the sandbox card action.');
+            if($op==='card_charge'){
+                billingCardCharge($id,$stripeConfig,'stripeBillingApi');
+                $state=billingCardChargeRow($id)['status'];
+            }else $state=billingCardCheck($id,$stripeConfig,'stripeBillingApi',$op==='card_cancel');
+            billingRedirect('Sandbox card status: '.$state.'. Actual invoice and license unchanged.',$id);
         }
         if($op==='stripe_create'){
             if(billingHidden($id)!==null)throw new DomainException('Restore the invoice before creating a payment link.');
@@ -154,6 +163,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if($op==='edit'){
             if($i['status']!=='draft')throw new DomainException('Only drafts can be edited.');
             $email=billingPost('email');$url=$liveStripe?$i['payment_url']:billingPost('payment_url');
+            if($stripeMode==='test'&&$url!==''&&billingCardBlocking($id,'test'))throw new DomainException('A saved-card test attempt exists. Cancel it before entering a payment link.');
             if(!billingEmail($email)||($url!==''&&!billingUrl($url)))throw new DomainException('Enter a valid email and HTTPS payment link.');
             query('UPDATE bps_billing_invoices SET email=?,payment_url=? WHERE id=?',$email,$url,$id);
             billingEvent($id,'draft_updated');
@@ -230,11 +240,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         throw new DomainException('Unknown billing action.');
     }catch(DomainException $err){
         if($db->inTransaction())$db->rollBack();
-        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','delete_draft','archive_invoice','restore_invoice','approve_renewal'],true)?$id:0,in_array($op??'',['profile','portal_access'],true)?$id:0);
+        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','card_charge','card_check','card_cancel','delete_draft','archive_invoice','restore_invoice','approve_renewal'],true)?$id:0,in_array($op??'',['profile','portal_access'],true)?$id:0);
     }catch(Throwable $err){
         if($db->inTransaction())$db->rollBack();
         error_log('BPS billing operation failed at '.basename($err->getFile()).':'.$err->getLine());
-        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','delete_draft','archive_invoice','restore_invoice','approve_renewal'],true)?$id:0,in_array($op??'',['profile','portal_access'],true)?$id:0);
+        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','card_charge','card_check','card_cancel','delete_draft','archive_invoice','restore_invoice','approve_renewal'],true)?$id:0,in_array($op??'',['profile','portal_access'],true)?$id:0);
     }
 }
 $notice=$_SESSION['billing_notice']??'';unset($_SESSION['billing_notice']);
@@ -252,7 +262,8 @@ $args=in_array($status,['all','overdue'],true)?[]:[$status];
 $total=(int)query('SELECT COUNT(*) FROM bps_billing_invoices i LEFT JOIN bps_billing_hidden h ON h.invoice=i.id WHERE '.$where,...$args)->fetchColumn();
 $page=max(1,min((int)ceil($total/50)?:1,(int)($_GET['page']??1)));
 $offset=($page-1)*50;
-$invoices=query('SELECT i.*,h.kind AS hidden_kind,l.invoice AS live_invoice,t.paid_at AS test_paid_at,t.issue AS test_issue FROM bps_billing_invoices i LEFT JOIN bps_billing_hidden h ON h.invoice=i.id LEFT JOIN bps_billing_stripe t ON t.invoice=i.id AND t.mode=\'test\' LEFT JOIN bps_billing_stripe l ON l.invoice=i.id AND l.mode=\'live\' WHERE '.$where.' ORDER BY i.id DESC LIMIT 50 OFFSET '.$offset,...$args)->fetchAll();
+$cardLedger=billingCardReady();
+$invoices=query('SELECT i.*,'.($cardLedger?'c.status':'NULL').' AS card_test_status,h.kind AS hidden_kind,l.invoice AS live_invoice,t.paid_at AS test_paid_at,t.issue AS test_issue FROM bps_billing_invoices i LEFT JOIN bps_billing_hidden h ON h.invoice=i.id LEFT JOIN bps_billing_stripe t ON t.invoice=i.id AND t.mode=\'test\' LEFT JOIN bps_billing_stripe l ON l.invoice=i.id AND l.mode=\'live\' '.($cardLedger?'LEFT JOIN bps_billing_card_charges c ON c.invoice=i.id':'').' WHERE '.$where.' ORDER BY i.id DESC LIMIT 50 OFFSET '.$offset,...$args)->fetchAll();
 $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE id=?',(int)$_GET['invoice'])->fetch():false;
 ?>
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Billing &amp; invoices</title><link rel="icon" type="image/png" href="/bps-logo.png?v=bps1"><link rel="stylesheet" href="portal.css?v=billing1"></head><body><main>
@@ -263,7 +274,7 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <?php if(!$mailConfig):?><aside>Invoice email is disabled until the private billing mail configuration is enabled. You can still prepare invoices.</aside><?php elseif($isTest):?><aside>Test mode: emails go only to <?=e($mailConfig['test_recipient'])?>; invoices remain drafts.</aside><?php endif?>
 <?php if($mailConfig): $mailIssue=billingMailIssue($mailConfig);?><aside role="status"><?php if($mailIssue):?><?=e($mailIssue)?> Drafts and Stripe links remain available.<?php else:?>Email transport: <?=billingMailTransport($mailConfig)==='smtp'?'Authenticated SMTP (test delivery to verify)':'PHP mail'?>.<?php endif?></aside><?php endif?>
 <div class="shop-metrics billing-metrics"><div><small>Estimated monthly recurring revenue</small><strong><?=billingMoney($mrr)?></strong><small><?=$mrrCount?> active scheduled shops<?= $mrrExcluded?' · '.$mrrExcluded.' invalid schedule(s) excluded':''?></small></div><?php foreach(['drafts'=>'Drafts','outstanding'=>'Outstanding / review','overdue'=>'Overdue','paid'=>'Recorded payments'] as $k=>$label):?><div><small><?=e($label)?></small><strong><?=billingMoney((int)$totals[$k])?></strong></div><?php endforeach?></div>
-<?php if($detail): $i=$detail;$iid=(int)$i['id'];$liveStripe=$stripeReady?stripeBillingRow($iid,'live'):null;$testStripe=$stripeReady?stripeBillingRow($iid,'test'):null;$hidden=billingHidden($iid);?>
+<?php if($detail): $i=$detail;$iid=(int)$i['id'];$liveStripe=$stripeReady?stripeBillingRow($iid,'live'):null;$testStripe=$stripeReady?stripeBillingRow($iid,'test'):null;$hidden=billingHidden($iid);$card=billingCardChargeRow($iid);?>
 <section id="invoice"><header><h2><?=e(billingNumber($i))?></h2><b><?=e($hidden==='deleted'?'Deleted draft':($hidden==='archived'?'Archived · '.ucfirst($i['status']):ucfirst($i['status'])))?></b><?php if($hidden!=='deleted'):?><a href="./?billing=1&amp;pdf=<?=$iid?>">Download PDF</a><?php endif?><a href="./?billing=1#ledger">Close invoice</a></header>
 <p><?=e($i['shop_name'])?> · <?php if(billingIsAdhoc($i)):?>One-time charge · <?=e($i['description'])?><?php else:?><?=e(ucfirst($i['package_name']))?> · <?=e($i['cycle'])?> · <?=e($i['period_start'])?> through <?=e($i['period_end'])?><?php endif?></p>
 <h2><?=billingMoney((int)$i['amount_cents'])?> USD</h2><p>Due <?=e($i['due_date'])?> · Recipient <?=e($i['email'])?></p>
@@ -290,10 +301,20 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <?php if($link['issue']):?><aside><?=e($link['issue'])?></aside><?php endif?>
 <?php endforeach?>
 <?php $current=$stripeMode==='live'?$liveStripe:$testStripe;
-if($i['status']==='draft'&&$stripeCreds&&!($current['link_id']??null)&&($stripeMode==='test'||$i['payment_url']==='')):
+if($i['status']==='draft'&&$stripeCreds&&!($stripeMode==='test'&&$card&&$card['status']!=='canceled')&&!($current['link_id']??null)&&($stripeMode==='test'||$i['payment_url']==='')):
 billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Create a <?=e($stripeMode)?> one-time Stripe link for <?=billingMoney((int)$i['amount_cents'])?></label><button><?= $stripeMode==='test'?'Generate test payment link':'Generate Stripe payment link'?></button></form><?php endif?>
 <?php endif?>
-<?php if($isTest&&$testStripe&&$testStripe['paid_at']&&!$testStripe['issue']):billingForm('test_receipt',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Send test payment confirmation only to the configured test recipient</label><button>Send test payment confirmation</button></form><?php endif?>
+<?php if(billingCardEnabled($stripeConfig)&&billingCardReady()):?>
+<h3>Saved-card sandbox</h3>
+<?php if($card):?><p>Test charge: <strong><?=e(ucfirst($card['status']))?></strong>. Actual invoice and license are unchanged.</p>
+<?php if($card['intent_id']): billingForm('card_check',$iid)?><label><input type="checkbox" name="approve" value="yes" required> Verify Stripe test payment status</label><button class="quiet">Check Stripe status</button></form>
+<?php if(!in_array($card['status'],['succeeded','canceled','processing'],true)):billingForm('card_cancel',$iid)?><label><input type="checkbox" name="approve" value="yes" required> Cancel the uncompleted test attempt</label><button class="quiet">Cancel test attempt</button></form><?php endif?>
+<?php else:?><p>Stripe intent ID not recorded. Review the sandbox Dashboard before taking further action; BPS will not retry this charge.</p><?php endif?>
+<?php else: $cardIssue=null;try{billingCardEligible($i);}catch(DomainException $err){$cardIssue=$err->getMessage();}?>
+<?php if(!$cardIssue):billingForm('card_charge',$iid)?><label><input type="checkbox" name="approve" value="yes" required> Approve a one-time sandbox charge of <?=billingMoney((int)$i['amount_cents'])?> against the authorized subscription card</label><button>Approve &amp; charge test card</button></form><?php else:?><p><?=e($cardIssue)?></p><?php endif?>
+<?php endif?>
+<?php endif?>
+<?php if($isTest&&(($testStripe&&$testStripe['paid_at']&&!$testStripe['issue'])||($card&&$card['status']==='succeeded'))):billingForm('test_receipt',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Send test payment confirmation only to the configured test recipient</label><button>Send test payment confirmation</button></form><?php endif?>
 <?php if($mailConfig&&billingNoticeLive($mailConfig,$stripeConfig)&&$i['status']==='sent'):billingForm('resend',$iid)?><input type="hidden" name="request" value="<?=e(bin2hex(random_bytes(32)))?>"><label><input required type="checkbox" name="approve" value="yes"> I reviewed the recipient, invoice and prior delivery status</label><button>Resend invoice</button></form><?php endif?>
 <h3>Email preview</h3><?php $preview=$i;if($isTest&&$testStripe&&$testStripe['link_url'])$preview['payment_url']=$testStripe['link_url'];[$subject,$body]=billingMessage($preview);?><p><strong>Subject:</strong> <?=e($subject)?></p><pre class="billing-preview"><?=e($body)?></pre>
 <?php if($i['status']==='draft'&&$mailConfig&&billingUrl($preview['payment_url'])):billingForm('send',$iid)?><label><input required type="checkbox" name="approve" value="yes"> I verified recipient, payment link, amount and invoice details.</label><button><?=$isTest?'Send test email':'Approve &amp; send invoice'?></button></form><?php endif?>
@@ -336,7 +357,7 @@ billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="
 <section id="ledger"><header><h2>Invoice ledger</h2><form method="get" action="./"><input type="hidden" name="billing" value="1"><label>View<select name="view"><?php foreach($views as $key=>$label):?><option value="<?=e($key)?>" <?=$key===$view?'selected':''?>><?=e($label)?></option><?php endforeach?></select></label><label>Status<select name="status"><?php foreach($allowed as $opt):?><option value="<?=e($opt)?>" <?=$opt===$status?'selected':''?>><?=e(ucfirst($opt))?></option><?php endforeach?></select></label><button class="quiet">Filter</button></form></header>
 <p><a href="./?billing=1&amp;view=current#ledger">Current invoices</a> · <a href="./?billing=1&amp;view=archived#ledger">Archived invoices</a> · <a href="./?billing=1&amp;view=deleted#ledger">Trash</a></p>
 <div class="billing-table"><table><thead><tr><th>Invoice</th><th>Shop</th><th>Period / charge</th><th>Due</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>
-<?php foreach($invoices as $i):?><tr><td><a href="./?billing=1&amp;invoice=<?=(int)$i['id']?>#invoice"><?=e(billingNumber($i))?></a></td><td><?=e($i['shop_name'])?></td><td><?php if(billingIsAdhoc($i)):?>One-time · <?=e($i['description'])?><?php else:?><?=e($i['period_start'])?> – <?=e($i['period_end'])?><?php endif?></td><td><?=e($i['due_date'])?></td><td><?=billingMoney((int)$i['amount_cents'])?></td><td><?=e($i['hidden_kind']==='deleted'?'Deleted draft':($i['status']==='sent'&&$i['due_date']<$today?'Overdue':ucfirst($i['status'])))?><?php if($i['test_issue']):?> <small>Test payment review</small><?php elseif($i['test_paid_at']):?> <small>Test payment confirmed</small><?php endif?></td><td><?php $action=$i['hidden_kind']?'Restore':(billingCanDeleteDraft($i,$i['live_invoice']?['invoice'=>$i['live_invoice']]:null)?'Delete draft':(in_array($i['status'],['sent','paid','void'],true)?'Archive':'Review'));?><a href="./?billing=1&amp;invoice=<?=(int)$i['id']?>#invoice-actions"><?=e($action)?></a></td></tr><?php endforeach?>
+<?php foreach($invoices as $i):?><tr><td><a href="./?billing=1&amp;invoice=<?=(int)$i['id']?>#invoice"><?=e(billingNumber($i))?></a></td><td><?=e($i['shop_name'])?></td><td><?php if(billingIsAdhoc($i)):?>One-time · <?=e($i['description'])?><?php else:?><?=e($i['period_start'])?> – <?=e($i['period_end'])?><?php endif?></td><td><?=e($i['due_date'])?></td><td><?=billingMoney((int)$i['amount_cents'])?></td><td><?=e($i['hidden_kind']==='deleted'?'Deleted draft':($i['status']==='sent'&&$i['due_date']<$today?'Overdue':ucfirst($i['status'])))?><?php if($i['test_issue']):?> <small>Test payment review</small><?php elseif($i['test_paid_at']||$i['card_test_status']==='succeeded'):?> <small>Test payment confirmed</small><?php elseif($i['card_test_status']):?> <small>Test card: <?=e($i['card_test_status'])?></small><?php endif?></td><td><?php $action=$i['hidden_kind']?'Restore':(billingCanDeleteDraft($i,$i['live_invoice']?['invoice'=>$i['live_invoice']]:null)?'Delete draft':(in_array($i['status'],['sent','paid','void'],true)?'Archive':'Review'));?><a href="./?billing=1&amp;invoice=<?=(int)$i['id']?>#invoice-actions"><?=e($action)?></a></td></tr><?php endforeach?>
 <?php if(!$invoices):?><tr><td colspan="7">No invoices match this filter.</td></tr><?php endif?>
 </tbody></table></div>
 <p><?= $total ?> invoice(s) · Page <?= $page ?> of <?=max(1,(int)ceil($total/50))?> <?php if($page>1):?><a href="./?billing=1&amp;status=<?=e($status)?>&amp;view=<?=e($view)?>&amp;page=<?=$page-1?>#ledger">Previous</a> <?php endif?><?php if($page*50<$total):?><a href="./?billing=1&amp;status=<?=e($status)?>&amp;view=<?=e($view)?>&amp;page=<?=$page+1?>#ledger">Next</a><?php endif?></p>

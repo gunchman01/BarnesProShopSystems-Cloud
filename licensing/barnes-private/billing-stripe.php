@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . "/billing-card.php";
 
 // Report only safe diagnostic labels, never values, paths other than the expected filename,
  // or PHP exception details. Suppress accidental output from a malformed private config.
@@ -79,6 +80,7 @@ function stripeBillingCreate(int $id,string $mode,array $creds,callable $api): a
     $db->beginTransaction();
     $i=query('SELECT * FROM bps_billing_invoices WHERE id=? FOR UPDATE',$id)->fetch();
     if(!$i||$i['status']!=='draft')throw new DomainException('Create Stripe links for draft invoices only.');
+    if(billingCardBlocking($id,$mode))throw new DomainException('A sandbox saved-card attempt exists. Check or cancel it before creating a test link.');
     $r=stripeBillingRow($id,$mode,true);
     if($r&&$r['link_id']){
         $db->commit();return $r;
@@ -91,6 +93,7 @@ function stripeBillingCreate(int $id,string $mode,array $creds,callable $api): a
 
     $db->beginTransaction();
     $i=query('SELECT * FROM bps_billing_invoices WHERE id=? FOR UPDATE',$id)->fetch();
+    if(billingCardBlocking($id,$mode))throw new DomainException('A sandbox saved-card attempt exists. Check or cancel it before creating a test link.');
     $r=stripeBillingRow($id,$mode,true);
     if(!$i||$i['status']!=='draft'||!$r)throw new DomainException('Invoice changed; reopen it.');
     if($r['link_id']){$db->commit();return $r;}

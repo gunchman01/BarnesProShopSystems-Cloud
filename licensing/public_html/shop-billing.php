@@ -51,6 +51,33 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         }catch(Throwable $err){if($db->inTransaction())$db->rollBack();error_log('BPS shop billing sign-in submission unavailable.');}
         shopBillingRedirect('If this address has portal access, a one-time sign-in link will arrive shortly. Check spam and wait a minute before requesting another.');
     }
+    if(in_array($action,['card_setup','card_revoke','card_refresh'],true)){
+        if($email==='')stop(403,'Sign in first.');
+        $shopId=(int)shopBillingInput('shop');$allowed=false;
+        foreach($shops as $s)if((int)$s['id']===$shopId)$allowed=true;
+        if(!$allowed)stop(403,'Shop unavailable.');
+        try{
+            $config=stripeBillingConfig();
+            if($action==='card_revoke'){
+                if(!billingCardReady())throw new DomainException('Saved-card sandbox unavailable.');
+                billingCardRevoke($shopId,$email);
+                shopBillingRedirect('Saved-card authorization revoked. No future BPS test charges are authorized.');
+            }
+            billingCardRequire($config);
+            $mail=billingMailConfig();
+            if(isset($mail['test_recipient'])&&strtolower($mail['test_recipient'])!==$email)throw new DomainException('Sandbox is restricted to the configured test email.');
+            if($action==='card_refresh'){
+                $m=billingCardMandate($shopId);
+                $ok=$m&&$m['session_id']&&billingCardActivate($m['session_id'],$config,'stripeBillingApi',$email);
+                shopBillingRedirect($ok?'Sandbox card authorization verified.':'Authorization not complete. Complete Stripe setup or revoke and start again.');
+            }
+            if(shopBillingInput('consent')!=='yes')throw new DomainException('Explicit authorization is required.');
+            $quote=['shop'=>$shopId,'email'=>$email,'package_name'=>shopBillingInput('package'),'cycle'=>shopBillingInput('cycle'),'amount_cents'=>shopBillingInput('amount')];
+            $url=billingCardStart($quote,$config,'stripeBillingApi');
+            $_SESSION['card_checkout_url']=$url;shopBillingRedirect('Continue to Stripe to complete sandbox card authorization.');
+        }catch(DomainException $err){if($db->inTransaction())$db->rollBack();shopBillingRedirect($err->getMessage());}
+        catch(Throwable $err){if($db->inTransaction())$db->rollBack();error_log('BPS sandbox card setup failed.');shopBillingRedirect('Sandbox saved-card action failed. Review the portal or contact BPS.');}
+    }
     if($action==='request_upgrade'){
         if($email==='')stop(403,'Sign in first.');
         $shopId=filter_var(shopBillingInput('shop'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
@@ -73,6 +100,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 if($_SERVER['REQUEST_METHOD']!=='GET')stop(405,'GET or POST required.');
 $stripe=stripeBillingConfig();
+if(isset($_GET['card_setup'])){
+    try{
+        $ok=$email!==''&&is_string($_GET['card_setup'])&&billingCardActivate($_GET['card_setup'],$stripe,'stripeBillingApi',$email);
+        shopBillingRedirect($ok?'Sandbox card authorization verified.':'Sign in and refresh the saved-card authorization. No charge was made.');
+    }catch(Throwable $err){if($db->inTransaction())$db->rollBack();shopBillingRedirect('Card authorization could not be verified. Refresh the status after signing in.');}
+}
 if(isset($_GET['pdf'])){
     $id=is_string($_GET['pdf'])?filter_var($_GET['pdf'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]):false;
     $i=($email!==''&&$id)?billingPortalInvoice($email,(int)$id):null;
@@ -83,6 +116,7 @@ if(isset($_GET['pdf'])){
 }
 $token=is_string($_GET['token']??null)&&preg_match('/^[a-f0-9]{64}$/D',$_GET['token'])?$_GET['token']:'';
 $notice=$_SESSION['notice']??'';unset($_SESSION['notice']);
+$cardCheckout=$email!==''?($_SESSION['card_checkout_url']??''):'';unset($_SESSION['card_checkout_url']);
 $shopId=0;$invoices=[];$shop=null;$page=1;
 if($shops){
     $requested=is_string($_GET['shop']??null)?filter_var($_GET['shop'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]):false;
@@ -104,6 +138,15 @@ if($shops){
 <section><header><h2><?=h($shop['name'])?></h2><small><?=h($email)?></small></header>
 <?php if(count($shops)>1):?><form method="get" action="shop-billing.php"><label>Pro shop<select name="shop"><?php foreach($shops as $s):?><option value="<?=(int)$s['id']?>" <?=(int)$s['id']===$shopId?'selected':''?>><?=h($s['name'])?></option><?php endforeach?></select></label><button class="quiet">View shop</button></form><?php endif?>
 <div class="shop-metrics"><div><small>Subscription</small><strong><?=h(ucfirst($shop['package_name']??'custom'))?></strong></div><div><small>Billing cycle</small><strong><?=h(str_replace('_',' ',$shop['cycle']??'manual'))?></strong></div><div><small>License</small><strong><?=!$shop['enabled']?'Suspended':($shop['expires']&&$shop['expires']<gmdate('Y-m-d')?'Expired':'Active')?></strong><small><?=h($shop['expires']?'Expires '.$shop['expires']:'No fixed expiry')?></small></div></div></section>
+<?php if(billingCardReady()):$m=billingCardMandate($shopId);$terms=null;$cardEnabled=billingCardEnabled($stripe);try{$terms=billingCardTerms($shopId,$email);}catch(DomainException $err){} ?>
+<?php if($cardEnabled||($m&&$m['email']===$email)):?>
+<section><h2>Saved card · Stripe sandbox</h2><?php if($cardCheckout&&$cardEnabled):?><p><a href="<?=h($cardCheckout)?>" rel="noreferrer">Continue to secure Stripe card setup</a></p><?php endif?><p>No real charges. A BPS administrator must approve every due subscription invoice. One-time invoices are excluded. Changes to the amount, package, cycle or billing email require matching authorization.</p>
+<?php if($m&&$m['email']===$email):?><p>Status: <?=h($terms&&billingCardMatches($m,$terms)?ucfirst($m['status']):'Terms changed — reauthorize')?> · <?=billingMoney((int)$m['amount_cents'])?> / <?=h($m['cycle'])?></p><?php shopBillingForm('card_revoke')?><input type="hidden" name="shop" value="<?=$shopId?>"><button class="quiet">Revoke saved-card authorization</button></form><?php if($cardEnabled&&$m['status']==='pending'&&$m['session_id']):shopBillingForm('card_refresh')?><input type="hidden" name="shop" value="<?=$shopId?>"><button class="quiet">Refresh Stripe setup status</button></form><?php endif?><?php endif?>
+<?php if($cardEnabled&&$terms&&(!$m||$m['status']==='pending'||!billingCardMatches($m,$terms))):?>
+<p>Authorize <?=billingMoney((int)$terms['amount_cents'])?> per <?=h($terms['cycle']==='annual'?'year':'month')?> for <?=h(ucfirst($terms['package_name']))?>. Revoke at any time to prevent future approvals. A charge already submitted might finish. BPS does not store your card number.</p>
+<?php shopBillingForm('card_setup')?><input type="hidden" name="shop" value="<?=$shopId?>"><input type="hidden" name="package" value="<?=h($terms['package_name'])?>"><input type="hidden" name="cycle" value="<?=h($terms['cycle'])?>"><input type="hidden" name="amount" value="<?=(int)$terms['amount_cents']?>"><label><input type="checkbox" name="consent" value="yes" required> I authorize this exact subscription amount for future individually approved sandbox charges, after the invoice is due.</label><button>Authorize test card through Stripe</button></form>
+<?php elseif($cardEnabled&&!$terms):?><p>Ask BPS to enable your monthly or annual billing schedule.</p><?php endif?>
+</section><?php endif?><?php endif?>
 <section><h2>Package upgrades</h2>
 <?php $pending=query("SELECT requested_package,requested_cycle,status FROM bps_billing_upgrade_requests WHERE shop=? ORDER BY id DESC LIMIT 1",$shopId)->fetch();$options=billingUpgradeOptions($shop['package_name']??'custom');?>
 <?php if($pending&&$pending['status']==='pending'):?><p>Pending request: <?=h(ucfirst($pending['requested_package']))?> · <?=h($pending['requested_cycle'])?>. BPS will review before changing your subscription.</p>
