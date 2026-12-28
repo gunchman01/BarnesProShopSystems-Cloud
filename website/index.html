@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Barnes ProShop Systems | Bowling Pro Shop Software</title>
-<meta name="description" content="Keep bowling ball layouts, customer histories and plug work together. Explore Barnes ProShop Systems for Windows and Mac and request beta access.">
-<link rel="icon" href="logo.png"><link rel="stylesheet" href="site.css"><link rel="preload" as="font" href="bold.ttf" type="font/ttf" crossorigin>
+<title>BPS | Barnes Pro Shop Systems · Bowling Pro Shop Software</title>
+<meta name="description" content="Keep bowling ball layouts, customer histories and plug work together. Explore BPS (Barnes Pro Shop Systems) for Windows and Mac and request beta access.">
+<link rel="icon" href="logo.png?v=bps"><link rel="stylesheet" href="site.css"><link rel="preload" as="font" href="bold.ttf" type="font/ttf" crossorigin>
 <script defer src="settings.js"></script><script defer src="demo.js"></script><style>
 .os{width:fit-content}.os span{color:var(--mint)}footer.bar{flex-wrap:wrap;gap:16px} @media(min-width:921px) and (max-width:1100px){nav{gap:16px}}
 #pricing{border-bottom:1px solid var(--line);background:radial-gradient(ellipse at 50% 60%,#0b2636,transparent 69%)}
@@ -40,6 +40,19 @@
 @media(min-width:921px) and (max-width:1100px){#nav{gap:14px;font-size:.84rem}}
 @media(max-width:900px){.plans{grid-template-columns:1fr}.plan .amount{font-size:2.55rem}.pricehead{display:grid}.period{width:fit-content}}
 @media(max-width:640px){.period button{padding:9px 12px;font-size:.86rem}#pricing table{font-size:.81rem}#pricing th:first-child{width:36%}#pricing thead th:not(:first-child){writing-mode:vertical-rl;text-align:left}#pricing th,#pricing td{padding:9px 3px}}
+
+/* Narrated product demo: self-contained and responsive. */
+#customer-journey{border-bottom:1px solid var(--line);background:radial-gradient(ellipse at 50% 45%,#113143,transparent 72%)}
+.journey-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin-bottom:30px}
+.journey-heading h2{margin-bottom:16px}
+.journey-heading p{max-width:67ch}
+.journey-heading .btn{white-space:nowrap;flex:none}
+.journey-media{max-width:1100px;margin:0 auto}
+.journey-media video{display:block;width:100%;height:auto;aspect-ratio:16 / 9;object-fit:contain;background:#080f26;border:1px solid #334862;border-radius:16px;box-shadow:0 20px 55px #0005}
+.journey-media figcaption{margin-top:16px;color:var(--soft);font-size:.94rem;line-height:1.6}
+.journey-media figcaption strong{color:#f6faff}
+.journey-media figcaption a{color:var(--mint);text-decoration:underline;text-underline-offset:3px}
+@media(max-width:820px){.journey-heading{align-items:flex-start;flex-direction:column;gap:16px;margin-bottom:22px}.journey-heading .btn{white-space:normal}.journey-media video{border-radius:10px}}
 </style></head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -53,8 +66,8 @@
 <symbol id="box" viewBox="0 0 32 32"><path d="M3 9l13-7 13 7v14l-13 7-13-7zM3 9l13 7 13-7M16 16v14M10 5l13 8v5"/></symbol>
 </defs></svg>
 <header id="top"><div class="wrap bar">
-<a class="brand" href="#top"><img src="logo.png" alt=""><span>Barnes<small>ProShop Systems</small></span></a>
-<nav id="nav"><a href="#features">Features</a><a href="#tour">Live demo</a><a href="#pricing">Pricing</a><a href="download/">Download</a><a href="#faq">FAQ</a></nav>
+<a class="brand" href="#top"><img src="logo.png?v=bps" alt=""><span>BPS<small>Barnes Pro Shop Systems</small></span></a>
+<nav id="nav"><a href="#features">Features</a><a href="#customer-journey">Live demo</a><a href="#pricing">Pricing</a><a href="download/">Download</a><a href="#faq">FAQ</a></nav>
 <a class="btn mini" href="#beta">Join the beta <svg><use href="#arrow"/></svg></a>
 <button id="toggle" aria-label="Toggle menu" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M2 6h20M2 12h20M2 18h20"/></svg></button>
 </div></header>
@@ -64,7 +77,7 @@
 <h1>Every bowler.<br><em>Every detail.</em></h1>
 <p>Pull up a customer’s last fit, check the drill sheet at the press and track plug work from start to finish.</p>
 <div class="buttons"><a class="btn" href="#beta">Request beta access <svg><use href="#arrow"/></svg></a>
-<a class="btn outline" href="#tour"><svg viewBox="0 0 24 24"><path d="M6 4l13 8-13 8z"/></svg>Try the demo</a></div>
+<a class="btn outline" href="#customer-journey"><svg viewBox="0 0 24 24"><path d="M6 4l13 8-13 8z"/></svg>Watch the demo</a></div>
 <a class="os" href="download/" aria-label="Download for Windows or Mac"><svg viewBox="0 0 20 20"><path d="M1 3l8-1v7H1zm9-1 9-1v8h-9zM1 10h8v8l-8-1zm9 0h9v9l-9-1z"/></svg>Windows <i></i><svg viewBox="0 0 24 24"><path d="M17 1q0 4-5 5 0-4 5-5M20 8c-5 4-2 8 1 9-4 9-6 5-9 5s-5 4-9-5C0 9 5 4 10 7c3 2 6-4 10 1"/></svg>macOS <span>↗</span></a>
 </div></section>
 <section id="features"><div class="wrap features">
@@ -73,16 +86,37 @@
 <article><svg><use href="#catalog"/></svg><h3>Ball catalog</h3><p>Search over 1,800 models across 12 brands, including retired equipment.</p></article>
 <article><svg><use href="#clip"/></svg><h3>Plug list</h3><p>Track plugs, resurfaces and custom work. Check off each job as it’s finished.</p></article>
 </div></section>
+
+<section id="customer-journey" aria-labelledby="customer-journey-title">
+  <div class="wrap pad">
+    <div class="journey-heading">
+      <div>
+        <div class="eyebrow">Narrated product demo · 2 min 17 sec</div>
+        <h2 id="customer-journey-title">Follow a customer from check-in to follow-up.</h2>
+        <p>Watch BPS in action: customer kiosk registration, a bowling ball sale, inventory updates, ball fitting, the paired drill-press tablet and a personalized marketing follow-up draft.</p>
+      </div>
+      <a class="btn outline" href="#tour">Try the interactive drill sheet <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+    </div>
+    <figure class="journey-media">
+      <video controls playsinline preload="none" poster="media/customer-journey-poster.webp" width="1920" height="1080" aria-label="BPS narrated customer journey demo">
+        <source src="media/customer-journey.mp4" type="video/mp4">
+        <track kind="captions" src="media/customer-journey.vtt" srclang="en" label="English">
+        Your browser does not support video playback. <a href="media/customer-journey.mp4">Download the demo video.</a>
+      </video>
+      <figcaption><strong>Recorded in the beta software with fictional demo data.</strong> The follow-up is saved as a draft; live email sending is not enabled in this workflow. No actual payments or emails are processed. <a href="media/customer-journey.mp4" download>Download the video</a>.</figcaption>
+    </figure>
+  </div>
+</section>
 <section id="tour" class="wrap pad split"><div><div class="eyebrow">Interactive demo</div>
 <h2>See the fit.<br>Check the numbers.</h2><p>Switch grips on this sample drill sheet. Watch the spans change and see how the thumb section adapts for a two-handed bowler.</p>
 <div class="grips" aria-label="Sample grip" role="group"><button aria-pressed="true">Finger Tip</button><button aria-pressed="false">Conventional</button><button aria-pressed="false">Two Handed</button></div>
 <dl id="readout" aria-live="polite"></dl>
 </div><div class="screen"><div class="screenbar"><b>Drill sheet</b><span>Sample bowler · 15 lb</span></div><div id="diagram"></div><small>Illustration only · Not a drilling guide</small></div></section>
-<section id="roadmap"><div class="wrap pad"><div class="eyebrow">Coming soon</div><h2>More tools for your shop.</h2><p>Three modules are on the roadmap for Barnes ProShop Systems.</p>
+<section id="roadmap"><div class="wrap pad"><div class="eyebrow">Coming soon</div><h2>More tools for your shop.</h2><p>BPS is developing and testing three add-on modules for your pro shop.</p>
 <div class="modules">
 <article><svg><use href="#megaphone"/></svg><h3>Marketing</h3><p>Draft newsletters, announce new balls and invite customers back for service.</p></article>
 <article><svg><use href="#pos"/></svg><h3>Point of sale (POS)</h3><p>Ring up equipment and drilling services together and keep a record of each sale.</p></article>
-<article><svg><use href="#box"/></svg><h3>Inventory</h3><p>Track balls by model and weight, check insert stock and see what needs reordering.</p></article>
+<article><svg><use href="#box"/></svg><h3>Inventory</h3><p>Track balls by model and weight, receive purchase orders, view stock by location and look up original sales. Create saved inventory and sales reports in the beta.</p></article>
 </div></div></section>
 <section id="pricing" aria-labelledby="pricing-title"><div class="wrap pad">
 <div class="eyebrow">Planned pricing</div><div class="pricehead"><div><h2 id="pricing-title">Choose your shop’s plan.</h2>
@@ -126,7 +160,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    card.querySelector('.cycle').textContent=annual?' / year':' / month'
    card.querySelector('.saving').textContent=annual?'Save $'+(12*month-year).toFixed(2)+' per year':'$'+year+' billed annually'
    const email=window.BARNES_EMAIL?.trim()
-   if(email)card.querySelector('a').href='mailto:'+email+'?subject='+encodeURIComponent('Barnes ProShop Systems • '+plan+' inquiry')+'&body='+encodeURIComponent(['I’m interested in the '+plan+' plan with '+(annual?'annual':'monthly')+' billing. Please send me beta and launch details.','','Shop name: ','Computer (Windows or Mac): '].join('\n'))
+   if(email)card.querySelector('a').href='mailto:'+email+'?subject='+encodeURIComponent('Barnes Pro Shop Systems • '+plan+' inquiry')+'&body='+encodeURIComponent(['I’m interested in the '+plan+' plan with '+(annual?'annual':'monthly')+' billing. Please send me beta and launch details.','','Shop name: ','Computer (Windows or Mac): '].join('\n'))
   }
  }
  buttons.forEach((button,i)=>button.addEventListener('click',()=>billing(i===1)))
@@ -134,11 +168,11 @@ document.addEventListener('DOMContentLoaded',()=>{
 })
 </script>
 <section class="wrap pad split" id="faq"><div><div class="eyebrow">FAQ</div><h2>Before you try it.</h2></div><div>
-<details open><summary>Can I use the beta for live customer records?</summary><p>Start with sample records. Before adding customer data, confirm your shop’s cloud setup, staff access and backup plan with Barnes.</p></details>
+<details open><summary>Can I use the beta for live customer records?</summary><p>Start with sample records. Before adding customer data, confirm your shop’s cloud setup, staff access and backup plan with BPS.</p></details>
 <details><summary>Can I use a tablet at the press?</summary><p>Yes. Pair an iPad or Android tablet over trusted shop Wi-Fi to search for a customer and read a drill sheet. You can also pair a tablet as a signup kiosk.</p></details>
 <details><summary>Which computers can run it?</summary><p>The beta has installers for 64-bit Windows, Apple silicon Macs and Intel Macs. The Mac beta is not yet notarized by Apple.</p></details>
-<details><summary>What happens when I request access?</summary><p>Your email app opens a draft for the Barnes team. Tell us about your shop and which computer you use, then send the email. We’ll follow up with next steps.</p></details>
+<details><summary>What happens when I request access?</summary><p>Your email app opens a draft for the BPS team. Tell us about your shop and which computer you use, then send the email. We’ll follow up with next steps.</p></details>
 </div></section>
 <section id="beta"><div class="wrap pad"><h2>Try it in your pro shop.</h2><p>Let us know your shop name and whether you use Windows or Mac.</p>
 <a id="request" class="btn">Email a beta request <svg><use href="#arrow"/></svg></a><p class="address">Or write to <a id="contact"></a></p></div></section>
-</main><footer class="wrap bar"><a href="#top" class="brand"><img src="logo.png" alt=""><span>Barnes<small>ProShop Systems</small></span></a><span>© 2026 Barnes ProShop Systems</span><a href="#roadmap">Coming soon</a><a href="download/">Download</a><a href="#top">Back to top ↑</a></footer></body></html>
+</main><footer class="wrap bar"><a href="#top" class="brand"><img src="logo.png?v=bps" alt=""><span>BPS<small>Barnes Pro Shop Systems</small></span></a><span>© 2026 Barnes Pro Shop Systems</span><a href="#roadmap">Coming soon</a><a href="download/">Download</a><a href="#top">Back to top ↑</a></footer></body></html>

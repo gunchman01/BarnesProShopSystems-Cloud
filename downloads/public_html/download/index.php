@@ -37,7 +37,7 @@ $error='';
 $choice=array_key_first($available);
 if($method==='GET'&&isset($_GET['platform'])&&is_string($_GET['platform'])&&isset($builds[$_GET['platform']])){
  $choice=$_GET['platform'];
- if(!isset($available[$choice]))$error='That installer is currently unavailable. Contact Barnes support for your platform.';
+ if(!isset($available[$choice]))$error='That installer is currently unavailable. Contact BPS support for your platform.';
 }
 if($method==='POST'){
  $input=$_POST['key']??null;
@@ -63,7 +63,7 @@ if($method==='POST'){
      $hash=hash_init('sha256');
      hash_update_stream($hash,$stream);
      if(!hash_equals($builds[$id][4],hash_final($hash))||!rewind($stream)){
-      http_response_code(503);exit('Installer verification failed. Contact Barnes support.');
+      http_response_code(503);exit('Installer verification failed. Contact BPS support.');
      }
     }
     @set_time_limit(0);

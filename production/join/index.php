@@ -61,7 +61,7 @@ if($post&&!$link){
  $db->commit();
  $verb=$leave?'unsubscribe from shop emails':'finish registration';
  $msg="You requested a link to $verb at ".$p['name'].".\n\n".$base.$path.'&key='.$key."\n\nThis link expires in 30 minutes. If you did not request this, ignore this email.";
- if(!mail($email,'Barnes ProShop Systems | Verify your email',$msg,"From: Barnes ProShop Systems <gbarnes@barnesproshopsystems.com>\r\nContent-Type: text/plain; charset=UTF-8"))endPage('Email unavailable. Please contact your shop.',503);
+ if(!mail($email,'Barnes Pro Shop Systems | Verify your email',$msg,"From: Barnes Pro Shop Systems <gbarnes@barnesproshopsystems.com>\r\nContent-Type: text/plain; charset=UTF-8"))endPage('Email unavailable. Please contact your shop.',503);
  $sent=true;
 }
 if($post&&$link){
@@ -157,5 +157,5 @@ if($post&&$link){
 <label><input type="checkbox" name="promo" value="yes"> Send me news and special offers by email from <?=h($p['name'])?>. I can unsubscribe at any time.</label>
 <?php endif?><button>Complete registration</button><?php endif?></form>
 <?php endif?>
-<footer>Your details go to <?=h($p['name'])?> through Barnes ProShop Systems.<p><a href="?path=<?=h($p['slug'])?>&amp;leave=1">Unsubscribe</a>
+<footer>Your details go to <?=h($p['name'])?> through Barnes Pro Shop Systems.<p><a href="?path=<?=h($p['slug'])?>&amp;leave=1">Unsubscribe</a>
 <?php foreach(['website','facebook'] as $k)if($brand[$k]):?> · <a href="<?=h($brand[$k])?>"><?=ucfirst($k)?></a><?php endif?></p></footer></main></html>

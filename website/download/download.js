@@ -8,7 +8,7 @@ nav.onclick=()=>menu(false)
 document.addEventListener('keydown',e=>{if(e.key==='Escape')menu(false)})
 const email=window.BARNES_EMAIL
 if(typeof email==='string'&&/^[^\s?&]+@[^\s?&]+$/.test(email)){
- document.querySelector('.support').href='mailto:'+email+'?subject=Barnes%20download%20help'
+ document.querySelector('.support').href='mailto:'+email+'?subject=BPS%20download%20help'
 }
 async function check(){
  const response=await fetch('https://updates.barnesproshopsystems.com/download/?availability=1',{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)})

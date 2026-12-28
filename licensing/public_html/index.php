@@ -52,7 +52,7 @@ if(isset($_GET['summary'])){
  exit;
 }
 if(isset($_GET['xframes_import'])){
- if(!isset($_SESSION['owner']))stop(403,'Sign in to Barnes administration first.');
+ if(!isset($_SESSION['owner']))stop(403,'Sign in to BPS administration first.');
  if(!$backups)stop(503,'Install the shop backup tools first.');
  if($_SERVER['REQUEST_METHOD']==='POST'&&(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])))stop(403,'Reopen the import page.');
  require dirname(__DIR__).'/barnes-private/xframes-import.php';
@@ -183,8 +183,8 @@ $notice=$_SESSION['notice']??'';$key=$_SESSION['code']??'';
 unset($_SESSION['notice'],$_SESSION['code']);
 ?>
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Barnes • License administration</title><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1"><link rel="stylesheet" href="portal.css?v=summary1"><script defer src="plans.js?v=summary1"></script>
-<main><header><strong>BARNES <span>PROSHOP SYSTEMS</span></strong><small>PRIVATE BETA</small></header>
+<title>BPS • License administration</title><link rel="icon" type="image/png" href="/bps-logo.png"><link rel="stylesheet" href="portal.css?v=summary1"><script defer src="plans.js?v=summary1"></script>
+<main><header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><small>PRIVATE BETA</small></header>
 <?php if($notice):?><aside><?=e($notice)?><?php if($key&&isset($_SESSION['owner'])):?><input readonly value="<?=e($key)?>"><?php endif?></aside><?php endif?>
 <?php if(!isset($_SESSION['owner'])):?>
 <section class="login"><h1>Owner sign in</h1><small>Session check 2</small><?php form('login')?><label>Administrator key<input type="password" name="key" autocomplete="current-password" required></label><button>Sign in</button></form></section>
