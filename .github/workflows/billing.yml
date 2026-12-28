@@ -16,6 +16,11 @@ jobs:
           php -m | grep -qi "^gd$" || sudo apt-get install -y "php$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')-gd"
           php -m | grep -i "^gd$"
           php -l licensing/public_html/index.php
+          php -l licensing/public_html/license.php
+          php -l licensing/barnes-private/software.php
+          php -l downloads/public_html/download/page.php
+          php -l tests/installer-name-test.php
+          php tests/installer-name-test.php
           php -l licensing/barnes-private/billing.php
           php -l licensing/barnes-private/billing-panel.php
           php -l licensing/barnes-private/billing-mail.example.php

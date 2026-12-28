@@ -33,10 +33,11 @@ if($op==='updates'){
  if(!$valid||!$d['token_hash']||$code!=='')stop(403,'Active computer required');
  if(!$release)stop(503,'No release');
  $file=$a['file']??null;
- $platform=null;
- foreach($release['builds'] as $target=>$build)if($build[0]===$file)$platform=$target;
+ $platform=softwareInstallerPlatform($file,$release['builds']);
  if(!$platform)stop(400,'Unknown installer');
  $build=$release['builds'][$platform];
+ // Return the requested compatible alias. Old desktop versions validate the exact filename;
+ // the signed size/digest and download ticket still refer to the manifest's actual file.
  $extra=['action'=>'updates','release'=>['file'=>$file,'size'=>$build[1],'digest'=>'sha256:'.$build[4],
   'notes'=>$release['notes'],'version'=>$release['version'],'ticket'=>updateTicket((int)$d['id'],$platform)]];
 }

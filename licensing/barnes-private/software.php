@@ -11,6 +11,21 @@ function softwareRelease():array{
  if(!is_array($data)||!preg_match('/^\d{1,6}\.\d{1,6}\.\d{1,6}(-beta\.\d{1,6})?$/D',$data['version']??''))return [];
  return $manifest=$data;
 }
+// Both naming conventions are valid for the same platform only. The
+// manifest remains the authority for bytes, size and digest; no alias is
+// used to construct a filesystem path or issue a cross-platform ticket.
+function softwareInstallerPlatform(mixed $file,array $builds):?string{
+ if(!is_string($file))return null;
+ $names=[
+  'windows'=>['BPS-Setup.exe','XFrames-Setup.exe'],
+  'apple'=>['BPS-Setup-arm64.dmg','XFrames-Setup-arm64.dmg'],
+  'intel'=>['BPS-Setup-x64.dmg','XFrames-Setup-x64.dmg']
+ ];
+ foreach($names as $platform=>$aliases){
+  if(in_array($file,$aliases,true)&&in_array($builds[$platform][0]??null,$aliases,true))return $platform;
+ }
+ return null;
+}
 function updateTicket(int $id,string $platform):string{
  global $cfg;
  $ttl=$platform==='manual'?86400:900;

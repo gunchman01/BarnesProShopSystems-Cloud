@@ -29,9 +29,9 @@
 <p><strong>Stop if you see a virus, malware, quarantine, damaged file or “will damage your computer” alert.</strong> Leave protections on and contact Greg with the exact warning. If your organization blocks installation, contact IT.</p></div>
 <details open id="windows"><summary>Windows · Unblock the installer</summary>
 <p>Only follow these steps after verifying the file with Greg and confirming the warning is about an unknown publisher.</p>
-<ol><li>Open <strong>File Explorer → Downloads</strong>. Right-click <strong>XFrames-Setup.exe</strong> and select <strong>Properties</strong>.</li>
+<ol><li>Open <strong>File Explorer → Downloads</strong>. Right-click <strong><?=e($builds['windows'][0]??'BPS-Setup.exe')?></strong> and select <strong>Properties</strong>.</li>
 <li>On the <strong>General</strong> tab, look near the bottom under <strong>Security</strong> and check <strong>Unblock</strong>.</li>
-<li>Click <strong>Apply</strong>, then <strong>OK</strong>. Double-click <strong>XFrames-Setup.exe</strong> to start setup.</li></ol>
+<li>Click <strong>Apply</strong>, then <strong>OK</strong>. Double-click <strong><?=e($builds['windows'][0]??'BPS-Setup.exe')?></strong> to start setup.</li></ol>
 <p>If Unblock is missing and Windows still blocks the file, contact Greg or your IT team. Do not disable antivirus protection.</p>
 <p><a href="https://support.microsoft.com/en-us/windows/security/windows-security/protection-history-in-the-windows-security-app">Review Windows Security alerts ↗</a></p></details>
 <details><summary>Mac · Developer cannot be verified</summary>
