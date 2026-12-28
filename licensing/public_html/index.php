@@ -211,7 +211,7 @@ $notice=$_SESSION['notice']??'';$key=$_SESSION['code']??'';
 unset($_SESSION['notice'],$_SESSION['code']);
 ?>
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BPS • License administration</title><link rel="icon" type="image/png" href="/bps-logo.png"><link rel="stylesheet" href="portal.css?v=summary1"><script defer src="plans.js?v=summary1"></script>
+<title>BPS • License administration</title><link rel="icon" type="image/png" href="/bps-logo.png?v=bps1"><link rel="stylesheet" href="portal.css?v=summary1"><script defer src="plans.js?v=summary1"></script>
 <main><header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><small>PRIVATE BETA</small></header>
 <?php if($notice):?><aside><?=e($notice)?><?php if($key&&isset($_SESSION['owner'])):?><input readonly value="<?=e($key)?>"><?php endif?></aside><?php endif?>
 <?php if(!isset($_SESSION['owner'])):?>
