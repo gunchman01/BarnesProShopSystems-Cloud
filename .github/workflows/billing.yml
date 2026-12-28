@@ -1,0 +1,27 @@
+name: Subscription billing
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  billing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PHP syntax checks
+        run: |
+          php -v
+          php -l licensing/public_html/index.php
+          php -l licensing/barnes-private/billing.php
+          php -l licensing/barnes-private/billing-panel.php
+          php -l licensing/barnes-private/billing-mail.example.php
+          php -l tests/billing-test.php
+      - name: Prepare disposable management ledger
+        run: |
+          sudo systemctl start mysql
+          sudo mysql -e "CREATE DATABASE barnesps_management; CREATE USER 'billing_test'@'localhost' IDENTIFIED BY 'billing_test'; GRANT ALL ON barnesps_management.* TO 'billing_test'@'localhost';"
+          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql; do sudo mysql < "licensing/$file"; done
+      - name: Verify billing schedules, ledger and mock emails
+        run: php tests/billing-test.php

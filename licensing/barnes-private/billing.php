@@ -1,0 +1,83 @@
+<?php
+declare(strict_types=1);
+
+function billingDate(string $date): DateTimeImmutable {
+    $d=DateTimeImmutable::createFromFormat('!Y-m-d',$date,new DateTimeZone('UTC'));
+    if(!$d||$d->format('Y-m-d')!==$date||$date<'2000-01-01'||$date>'2199-12-31')throw new DomainException('Enter a valid billing date.');
+    return $d;
+}
+function billingNext(string $date,string $cycle,int $anchor): string {
+    $d=billingDate($date);
+    if($anchor<1||$anchor>31||!in_array($cycle,['monthly','annual','founding'],true))throw new DomainException('Invalid billing cycle.');
+    $next=$d->modify('first day of this month')->modify($cycle==='annual'?'+12 months':'+1 month');
+    return $next->setDate((int)$next->format('Y'),(int)$next->format('m'),min($anchor,(int)$next->format('t')))->format('Y-m-d');
+}
+function billingMoney(int $cents): string {return '$'.number_format($cents/100,2);}
+function billingNumber(array $i): string {return 'BPS-'.str_pad((string)$i['id'],8,'0',STR_PAD_LEFT);}
+function billingEmail(string $value): bool {
+    return strlen($value)<=254&&!preg_match('/[[:cntrl:]]/',$value)&&filter_var($value,FILTER_VALIDATE_EMAIL)!==false;
+}
+function billingUrl(string $value): bool {
+    return strlen($value)<=2048&&str_starts_with($value,'https://')&&!preg_match('/[[:cntrl:]\\\\]/',$value)
+        &&filter_var($value,FILTER_VALIDATE_URL)!==false&&parse_url($value,PHP_URL_USER)===null
+        &&parse_url($value,PHP_URL_PASS)===null;
+}
+function billingRate(array $shop,array $packages,string $end): int {
+    $plan=$shop['package_name']??'';$cycle=$shop['cycle']??'';
+    if($plan==='custom'||!isset($packages[$plan])||!in_array($cycle,['monthly','annual','founding'],true))throw new DomainException('Set a paid standard subscription on the Shop licenses page first.');
+    if($cycle==='founding'){
+        if($plan!=='complete'||empty($shop['founder_number'])||empty($shop['founder_end'])||$end>$shop['founder_end'])throw new DomainException('Founding pricing does not cover this full period. Review the shop subscription.');
+        return 3999;
+    }
+    $price=$packages[$plan][$cycle==='annual'?3:2];
+    if(!preg_match('/^([0-9]+)\.([0-9]{2})$/D',$price,$m))throw new DomainException('Subscription price unavailable.');
+    return (int)$m[1]*100+(int)$m[2];
+}
+function billingEvent(int $id,string $event): void {
+    query('INSERT INTO bps_billing_events(invoice,event,occurred) VALUES(?,?,UTC_TIMESTAMP())',$id,$event);
+}
+// The caller locks the shop, profile and relevant plan in one transaction.
+function billingGenerate(int $shopId,array $packages,string $today): int {
+    global $db;
+    $shop=query('SELECT s.*,p.package_name,p.cycle,p.founder_number,p.founder_end FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id WHERE s.id=? FOR UPDATE',$shopId)->fetch();
+    if(!$shop||query('SELECT shop FROM pilot_archive WHERE shop=?',$shopId)->fetchColumn())throw new DomainException('Shop is archived or unavailable.');
+    $p=query('SELECT * FROM bps_billing_profiles WHERE shop=? FOR UPDATE',$shopId)->fetch();
+    if(!$p||!$p['enabled']||$p['next_date']>$today)throw new DomainException('No invoice is due for this shop.');
+    $start=$p['next_date'];$next=billingNext($start,$shop['cycle']??'',(int)$p['anchor_day']);
+    $end=billingDate($next)->modify('-1 day')->format('Y-m-d');
+    $amount=billingRate($shop,$packages,$end);
+    if(query("SELECT id FROM bps_billing_invoices WHERE shop=? AND period_start<=? AND period_end>=? LIMIT 1",$shopId,$end,$start)->fetchColumn())throw new DomainException('This billing period overlaps an existing invoice. Review the ledger and next billing date.');
+    // Due date is based on actual issue preparation date, not a potentially stale schedule.
+    $due=billingDate($today)->modify('+'.(int)$p['terms_days'].' days')->format('Y-m-d');
+    query("INSERT INTO bps_billing_invoices(shop,shop_name,email,package_name,cycle,period_start,period_end,created_at,due_date,amount_cents) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(),?,?)",
+        $shopId,$shop['name'],$p['email'],$shop['package_name'],$shop['cycle'],$start,$end,$due,$amount);
+    $id=(int)$db->lastInsertId();
+    query('UPDATE bps_billing_profiles SET next_date=?,updated_at=UTC_TIMESTAMP() WHERE shop=?',$next,$shopId);
+    billingEvent($id,'created');
+    return $id;
+}
+function billingMessage(array $i): array {
+    $number=billingNumber($i);
+    $subject='BPS subscription invoice '.$number;
+    $cycle=$i['cycle']==='annual'?'Annual':($i['cycle']==='founding'?'Founding monthly':'Monthly');
+    $body="Barnes Pro Shop Systems (BPS)\nInvoice: ".$number."\n\nBill to: ".$i['shop_name']."\nSubscription: ".ucfirst($i['package_name'])." — ".$cycle."\nService period: ".$i['period_start']." through ".$i['period_end']."\nPayment due: ".$i['due_date']."\nTotal due (USD): ".billingMoney((int)$i['amount_cents'])."\n\nPay online:\n".$i['payment_url']."\n\nThank you for choosing BPS.\nQuestions? Reply to this email.";
+    return [$subject,$body];
+}
+function billingMailConfig(): ?array {
+    $file=__DIR__.'/billing-mail.php';
+    if(!is_readable($file))return null;
+    $m=require $file;
+    if(!is_array($m)||($m['enabled']??false)!==true||!is_string($m['from']??null)||!billingEmail($m['from']))return null;
+    if(isset($m['test_recipient'])&&(!is_string($m['test_recipient'])||!billingEmail($m['test_recipient'])))return null;
+    return $m;
+}
+function billingDeliver(array $i,array $config,callable $transport): bool {
+    [$subject,$body]=billingMessage($i);
+    $to=$i['email'];
+    if(isset($config['test_recipient'])){
+        $to=$config['test_recipient'];
+        $subject='[TEST] '.$subject;
+        $body="Test only — original recipient: ".$i['email']."\n\n".$body;
+    }
+    return $transport($to,$subject,$body,['From'=>$config['from'],'Reply-To'=>$config['from'],'Content-Type'=>'text/plain; charset=UTF-8']);
+}

@@ -17,3 +17,13 @@ section[id^="shop-"]>header{cursor:pointer}
 .shop-device{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:8px 0;padding:9px 0;border-top:1px solid #334c69}
 .shop-device small{margin-left:auto}
 @media(max-width:600px){.shop-times{grid-template-columns:1fr;gap:0}.shop-times dd{margin-bottom:8px}.shop-device small{margin-left:0;width:100%}.shop-summary{padding:12px}.shop-metrics{grid-template-columns:1fr 1fr}}
+
+/* Owner-only subscription billing */
+.billing-nav,main a{color:#65ead0;text-underline-offset:3px}
+.billing-metrics{margin:20px 0}
+.billing-metrics>div:last-child strong{font-size:24px}
+.billing-preview{background:#091629;padding:16px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.6 system-ui}
+.billing-table{overflow:auto;margin-top:16px}
+.billing-table table{border-collapse:collapse;width:100%;font-size:14px;text-align:left}
+.billing-table th,.billing-table td{padding:10px 8px;border-bottom:1px solid #324a67;vertical-align:top}
+.billing-table th{color:#b9cbe1}

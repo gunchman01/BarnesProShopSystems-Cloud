@@ -58,6 +58,12 @@ if(isset($_GET['xframes_import'])){
  require dirname(__DIR__).'/barnes-private/xframes-import.php';
  exit;
 }
+if(isset($_GET['billing'])){
+ if(!isset($_SESSION['owner']))stop(403,'Sign in to BPS administration first.');
+ if($_SERVER['REQUEST_METHOD']==='POST'&&(!$restored||!$sentCookie||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])))stop(403,'Reopen the billing page and sign in again.');
+ require dirname(__DIR__).'/barnes-private/billing-panel.php';
+ exit;
+}
 function problem($message):never{global $db;if($db->inTransaction())$db->rollBack();$_SESSION['notice']=$message;redirect();}
 if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!$restored||!$sentCookie)lostSession();
@@ -193,7 +199,7 @@ $shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.f
 $count=query('SELECT COUNT(*) FROM pilot_devices d LEFT JOIN pilot_archive ar ON ar.shop=d.shop WHERE ar.shop IS NULL AND d.revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
 ?>
 <?php if(isset($_SESSION['cloud_secret'])):?><aside>Copy this private staff token now. Active workstations renew automatically. Inactive tokens expire within 30 days.<input readonly value="<?=e($_SESSION['cloud_secret'])?>"></aside><?php unset($_SESSION['cloud_secret']);endif?>
-<header><h1>Shop licenses</h1><?php form('logout')?><button class="quiet">Sign out</button></form></header>
+<header><h1>Shop licenses</h1><a class="billing-nav" href="./?billing=1">Billing &amp; invoices</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <p><?=count($shops)?> shops &nbsp; / &nbsp; <?=count(array_filter($shops,'active'))?> active licenses &nbsp; / &nbsp; <?=e($count)?> registered computers</p>
 <p><?= (int)query('SELECT (SELECT COUNT(*) FROM pilot_plans WHERE founder_number IS NOT NULL)+(SELECT COUNT(*) FROM pilot_archive WHERE founder_number IS NOT NULL)')->fetchColumn()?> / 25 founding slots assigned · USD · Payments and renewals are recorded manually.</p>
 <?php $feedback=query("SELECT a.occurred,s.name,a.event FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop LEFT JOIN pilot_archive ar ON ar.shop=s.id WHERE ar.shop IS NULL AND a.event LIKE 'Feedback #%' ORDER BY a.id DESC LIMIT 50")->fetchAll();?>
