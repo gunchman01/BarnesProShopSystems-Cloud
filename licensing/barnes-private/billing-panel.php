@@ -3,10 +3,10 @@ declare(strict_types=1);
 require_once __DIR__.'/billing.php';
 require_once __DIR__.'/billing-stripe.php';
 
-function billingRedirect(string $notice,int $invoice=0): never {
+function billingRedirect(string $notice,int $invoice=0,int $schedule=0): never {
     $_SESSION['billing_notice']=$notice;
     session_write_close();
-    header('Location: ./?billing=1'.($invoice?'&invoice='.$invoice:'#ledger'),true,303);
+    header('Location: ./?billing=1'.($invoice?'&invoice='.$invoice:($schedule?'&schedule='.$schedule:'' )).'#billing-notice',true,303);
     exit;
 }
 function billingForm(string $op,int $id=0): void {
@@ -18,10 +18,10 @@ function billingPost(string $field): string {
     return trim($v);
 }
 try {
-    foreach(['bps_billing_profiles','bps_billing_invoices','bps_billing_events'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 1');
+    foreach(['bps_billing_profiles','bps_billing_invoices','bps_billing_events','bps_billing_custom_rates'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 1');
 } catch(Throwable $err) {
     http_response_code(503);
-    exit('Billing is not installed yet. Import billing.sql into the management database and verify table permissions. Shop licensing is unchanged.');
+    exit('Billing is not installed yet. Import billing.sql and billing-custom.sql into the management database and verify table permissions. Shop licensing is unchanged.');
 }
 $mailConfig=billingMailConfig();
 $isTest=isset($mailConfig['test_recipient']);
@@ -43,13 +43,22 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             $enabled=isset($_POST['enabled'])?1:0;
             if(!billingEmail($email)||$terms===false)throw new DomainException('Enter a valid billing email and payment terms (0–90 days).');
             $d=billingDate($date);$anchor=$old&&$old['next_date']===$date?(int)$old['anchor_day']:(int)$d->format('d');
+            $custom=null;
+            if(billingCustomEligible($shop)){
+                $customCycle=billingPost('custom_cycle');$customAmount=billingPost('custom_amount');
+                if($enabled||$customAmount!==''){
+                    if(!in_array($customCycle,['monthly','annual'],true))throw new DomainException('Choose monthly or yearly custom billing.');
+                    $custom=['cycle'=>$customCycle,'amount_cents'=>billingCustomAmount($customAmount)];
+                }
+            }
             if($enabled){
-                $end=billingDate(billingNext($date,$shop['cycle']??'',$anchor))->modify('-1 day')->format('Y-m-d');
-                billingRate($shop,$packages,$end);
+                [$cycle,$amount,$end,$next]=billingScheduleTerms($shop,$packages,$date,$anchor,$custom);
                 if(query('SELECT id FROM bps_billing_invoices WHERE shop=? AND period_start<=? AND period_end>=? LIMIT 1',$id,$end,$date)->fetchColumn())throw new DomainException('Next billing period overlaps an existing invoice.');
             }
             query('INSERT INTO bps_billing_profiles(shop,email,next_date,anchor_day,terms_days,enabled,updated_at) VALUES(?,?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE email=VALUES(email),next_date=VALUES(next_date),anchor_day=VALUES(anchor_day),terms_days=VALUES(terms_days),enabled=VALUES(enabled),updated_at=UTC_TIMESTAMP()',$id,$email,$date,$anchor,$terms,$enabled);
-            $db->commit();billingRedirect('Billing settings saved for '.$shop['name'].'.');
+            if($custom)query('INSERT INTO bps_billing_custom_rates(shop,cycle,amount_cents,updated_at) VALUES(?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE cycle=VALUES(cycle),amount_cents=VALUES(amount_cents),updated_at=UTC_TIMESTAMP()',$id,$custom['cycle'],$custom['amount_cents']);
+            $message='Billing settings saved for '.$shop['name'].'. '.(!$enabled?'Schedule is disabled.':($date<=$today?'Invoice is due now. Click Generate next invoice to prepare the draft.':'Next invoice becomes due on '.$date.'.'));
+            $db->commit();billingRedirect($message,0,$id);
         }
         if($op==='generate'||$op==='generate_all'){
             $ids=$op==='generate'?[$id]:query('SELECT p.shop FROM bps_billing_profiles p JOIN pilot_shops s ON s.id=p.shop LEFT JOIN pilot_archive a ON a.shop=p.shop WHERE a.shop IS NULL AND p.enabled=1 AND p.next_date<=? ORDER BY p.shop LIMIT 100',$today)->fetchAll(PDO::FETCH_COLUMN);
@@ -60,7 +69,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 }catch(DomainException $err){if($db->inTransaction())$db->rollBack();$errors[]='Shop #'.$shopId.': '.$err->getMessage();}
                 catch(Throwable $err){if($db->inTransaction())$db->rollBack();error_log('BPS billing generation failed for shop '.$shopId);$errors[]='Shop #'.$shopId.': generation failed.';}
             }
-            billingRedirect($created.' draft invoice(s) created. Nothing emailed. '.implode(' ',$errors),$op==='generate'&&$created?$invoice:0);
+            billingRedirect($created.' draft invoice(s) created. Nothing emailed. '.implode(' ',$errors),$op==='generate'&&$created?$invoice:0,$op==='generate'&&!$created?$id:0);
         }
         if($op==='stripe_create'){
             if(!$stripeReady||!$stripeCreds)throw new DomainException('Configure Stripe privately before generating a payment link.');
@@ -152,15 +161,15 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         throw new DomainException('Unknown billing action.');
     }catch(DomainException $err){
         if($db->inTransaction())$db->rollBack();
-        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create'],true)?$id:0);
+        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create'],true)?$id:0,($op??'')==='profile'?$id:0);
     }catch(Throwable $err){
         if($db->inTransaction())$db->rollBack();
         error_log('BPS billing operation failed at '.basename($err->getFile()).':'.$err->getLine());
-        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create'],true)?$id:0);
+        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create'],true)?$id:0,($op??'')==='profile'?$id:0);
     }
 }
 $notice=$_SESSION['billing_notice']??'';unset($_SESSION['billing_notice']);
-$profiles=query('SELECT s.id,s.name,p.package_name,p.cycle,p.founder_number,p.founder_end,b.email,b.next_date,b.anchor_day,b.terms_days,b.enabled FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN bps_billing_profiles b ON b.shop=s.id LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL ORDER BY s.name')->fetchAll();
+$profiles=query('SELECT s.id,s.name,p.package_name,p.cycle,p.founder_number,p.founder_end,b.email,b.next_date,b.anchor_day,b.terms_days,b.enabled,c.cycle AS custom_cycle,c.amount_cents AS custom_amount FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN bps_billing_profiles b ON b.shop=s.id LEFT JOIN bps_billing_custom_rates c ON c.shop=s.id LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL ORDER BY s.name')->fetchAll();
 $totals=query("SELECT COUNT(*) AS total,COALESCE(SUM(IF(status='draft',amount_cents,0)),0) AS drafts,COALESCE(SUM(IF(status IN ('sending','sent','uncertain'),amount_cents,0)),0) AS outstanding,COALESCE(SUM(IF(status='sent' AND due_date<?,amount_cents,0)),0) AS overdue,COALESCE(SUM(IF(status='paid',amount_cents,0)),0) AS paid FROM bps_billing_invoices",$today)->fetch();
 $status=is_string($_GET['status']??null)?$_GET['status']:'all';
 $allowed=['all','draft','sending','sent','uncertain','paid','void','overdue'];if(!in_array($status,$allowed,true))$status='all';
@@ -175,7 +184,7 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Billing &amp; invoices</title><link rel="icon" href="/bps-logo.png"><link rel="stylesheet" href="portal.css?v=billing1"></head><body><main>
 <header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><a href="./">Shop licenses</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <h1>Billing &amp; invoices</h1><p>Monthly and annual subscriptions · USD · Review drafts before emailing. Payments do not automatically extend licenses.</p>
-<?php if($notice):?><aside role="status"><?=e($notice)?></aside><?php endif?>
+<div id="billing-notice"><?php if($notice):?><aside role="status"><?=e($notice)?></aside><?php endif?></div>
 <?php if(!$stripeCreds):?><aside>Automatic Stripe links are disabled. Complete private Stripe configuration; manual payment links remain available.</aside><?php else:?><aside>Stripe <?=e(strtoupper($stripeMode))?> mode. <?= $stripeMode==='test'?'Test links cannot be sent as actual invoices or mark them paid.':'Live links accept a one-time payment; email approval remains separate.'?></aside><?php endif?>
 <?php if(!$mailConfig):?><aside>Invoice email is disabled until the private billing mail configuration is enabled. You can still prepare invoices.</aside><?php elseif($isTest):?><aside>Test mode: emails go only to <?=e($mailConfig['test_recipient'])?>; invoices remain drafts.</aside><?php endif?>
 <div class="shop-metrics billing-metrics"><?php foreach(['drafts'=>'Drafts','outstanding'=>'Outstanding / review','overdue'=>'Overdue','paid'=>'Recorded payments'] as $k=>$label):?><div><small><?=e($label)?></small><strong><?=billingMoney((int)$totals[$k])?></strong></div><?php endforeach?></div>
@@ -204,10 +213,10 @@ billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="
 <?php if($i['status']==='paid'):?><p>Payment recorded <?=e($i['paid_at'])?> UTC · <?=e($i['payment_reference'])?></p><?php endif?>
 <details><summary>Invoice activity</summary><?php foreach(query('SELECT event,occurred FROM bps_billing_events WHERE invoice=? ORDER BY id DESC',$iid)->fetchAll() as $event):?><p><?=e($event['occurred'])?> UTC · <?=e(str_replace('_',' ',$event['event']))?></p><?php endforeach?></details>
 </section><?php endif?>
-<section><header><h2>Subscription billing schedules</h2><?php billingForm('generate_all')?><button>Generate due drafts</button></form></header><p>Each run creates at most one due period per shop (up to 100 shops). It never sends mail. Rates come from the current license package and cycle; confirm each draft before sending.</p>
-<?php foreach($profiles as $s):$id=(int)$s['id'];$due=$s['enabled']&&$s['next_date']<=$today;?>
-<details><summary><?=e($s['name'])?> · <?=e(ucfirst($s['package_name']??'custom'))?> / <?=e($s['cycle']??'manual')?> · <?=!$s['enabled']?'Not scheduled':($due?'Due: ':'Next: ').e($s['next_date'])?></summary>
-<?php billingForm('profile',$id)?><label>Billing email<input required type="email" name="email" maxlength="254" value="<?=e($s['email']??'')?>"></label><label>Next service period starts<input required type="date" name="next_date" value="<?=e($s['next_date']??$today)?>"></label><label>Payment terms (days)<input type="number" name="terms" required min="0" max="90" value="<?=e($s['terms_days']??0)?>"></label><label><input type="checkbox" name="enabled" <?=$s['enabled']?'checked':''?>> Include in due billing</label><button>Save schedule</button></form>
+<section><header><h2>Subscription billing schedules</h2><?php billingForm('generate_all')?><button>Generate due drafts</button></form></header><p>Each run creates at most one due period per shop (up to 100 shops). It never sends mail. Standard rates come from the license; custom/manual subscriptions require a custom amount and cycle. Saving a schedule does not create or send an invoice.</p>
+<?php foreach($profiles as $s):$id=(int)$s['id'];$due=$s['enabled']&&$s['next_date']<=$today;$customEligible=billingCustomEligible($s);?>
+<details <?= (int)($_GET['schedule']??0)===$id?'open':''?>><summary><?=e($s['name'])?> · <?=e(ucfirst($s['package_name']??'custom'))?> / <?=e($s['cycle']??'manual')?> · <?=!$s['enabled']?'Not scheduled':($due?'Due: ':'Next: ').e($s['next_date'])?><?php if($customEligible&&$s['custom_amount']!==null):?> · <?=billingMoney((int)$s['custom_amount'])?> / <?=e($s['custom_cycle'])?><?php endif?></summary>
+<?php billingForm('profile',$id)?><label>Billing email<input required type="email" name="email" maxlength="254" value="<?=e($s['email']??'')?>"></label><label>Next service period starts<input required type="date" name="next_date" value="<?=e($s['next_date']??$today)?>"></label><label>Payment terms (days)<input type="number" name="terms" required min="0" max="90" value="<?=e($s['terms_days']??0)?>"></label><?php if($customEligible):?><label>Custom billing cycle<select name="custom_cycle"><option value="monthly" <?=$s['custom_cycle']!=='annual'?'selected':''?>>Monthly</option><option value="annual" <?=$s['custom_cycle']==='annual'?'selected':''?>>Yearly</option></select></label><label>Custom amount (USD)<input type="number" name="custom_amount" min="0.50" max="999999.99" step="0.01" value="<?=e($s['custom_amount']!==null?number_format((int)$s['custom_amount']/100,2,'.',''):'')?>" placeholder="e.g. 35.00"></label><?php endif?><label><input type="checkbox" name="enabled" <?=$s['enabled']?'checked':''?>> Include in due billing</label><button>Save schedule</button></form>
 <?php if($due):billingForm('generate',$id)?><button class="quiet">Generate next invoice</button></form><?php endif?></details><?php endforeach?>
 </section>
 <section id="ledger"><header><h2>Invoice ledger</h2><form method="get" action="./"><input type="hidden" name="billing" value="1"><label>Status<select name="status"><?php foreach($allowed as $opt):?><option value="<?=e($opt)?>" <?=$opt===$status?'selected':''?>><?=e(ucfirst($opt))?></option><?php endforeach?></select></label><button class="quiet">Filter</button></form></header>

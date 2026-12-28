@@ -23,3 +23,6 @@ After checking delivery and the Stripe link and amount, remove the test_recipien
 
 ## Stripe integration update
 For automatic Stripe payment-link generation and confirmed-payment reconciliation, follow STRIPE-BILLING.md. The Stripe-enabled billing panel requires the additive stripe-billing.sql migration before uploading it.
+
+## Custom/manual billing schedules
+Import billing-custom.sql after billing.sql and stripe-billing.sql, then upload the updated private billing.php and billing-panel.php. For a Custom or Manual subscription, enter the desired USD amount (minimum $0.50), choose monthly or yearly, set the next service-period date and check Include in due billing. This creates an independent billing schedule without changing the license itself. Trial and founding subscriptions cannot be overridden. Save displays a confirmation or validation error and leaves the shop expanded; generate the due draft explicitly. No invoice is automatically emailed or charged.

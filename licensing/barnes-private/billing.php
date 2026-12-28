@@ -33,6 +33,31 @@ function billingRate(array $shop,array $packages,string $end): int {
     if(!preg_match('/^([0-9]+)\.([0-9]{2})$/D',$price,$m))throw new DomainException('Subscription price unavailable.');
     return (int)$m[1]*100+(int)$m[2];
 }
+// Custom/manual licenses have no standard charge; require explicit billing terms.
+function billingCustomEligible(array $shop): bool {
+    $cycle=$shop['cycle']??'manual';
+    return !in_array($cycle,['trial','founding'],true)&&(($shop['package_name']??'custom')==='custom'||$cycle==='manual');
+}
+function billingCustomAmount(string $value): int {
+    if(!preg_match('/^([0-9]{1,6})(?:\.([0-9]{1,2}))?$/D',$value,$m))throw new DomainException('Enter a custom USD amount with up to two decimal places.');
+    $cents=(int)$m[1]*100+(int)str_pad($m[2]??'',2,'0',STR_PAD_RIGHT);
+    if($cents<50||$cents>99999999)throw new DomainException('Custom amount must be between $0.50 and $999,999.99.');
+    return $cents;
+}
+function billingScheduleTerms(array $shop,array $packages,string $start,int $anchor,?array $custom): array {
+    if(billingCustomEligible($shop)){
+        if(!$custom||!in_array($custom['cycle']??null,['monthly','annual'],true)||(int)$custom['amount_cents']<50||(int)$custom['amount_cents']>99999999)
+            throw new DomainException('Choose a custom monthly or yearly billing cycle and enter the amount.');
+        $cycle=$custom['cycle'];$amount=(int)$custom['amount_cents'];
+        $next=billingNext($start,$cycle,$anchor);
+        return [$cycle,$amount,billingDate($next)->modify('-1 day')->format('Y-m-d'),$next];
+    }
+    $cycle=$shop['cycle']??'';
+    if(!in_array($cycle,['monthly','annual','founding'],true))throw new DomainException('Trial subscriptions cannot be billed. Choose a paid or custom/manual subscription first.');
+    $next=billingNext($start,$cycle,$anchor);
+    $end=billingDate($next)->modify('-1 day')->format('Y-m-d');
+    return [$cycle,billingRate($shop,$packages,$end),$end,$next];
+}
 function billingEvent(int $id,string $event): void {
     query('INSERT INTO bps_billing_events(invoice,event,occurred) VALUES(?,?,UTC_TIMESTAMP())',$id,$event);
 }
@@ -43,14 +68,14 @@ function billingGenerate(int $shopId,array $packages,string $today): int {
     if(!$shop||query('SELECT shop FROM pilot_archive WHERE shop=?',$shopId)->fetchColumn())throw new DomainException('Shop is archived or unavailable.');
     $p=query('SELECT * FROM bps_billing_profiles WHERE shop=? FOR UPDATE',$shopId)->fetch();
     if(!$p||!$p['enabled']||$p['next_date']>$today)throw new DomainException('No invoice is due for this shop.');
-    $start=$p['next_date'];$next=billingNext($start,$shop['cycle']??'',(int)$p['anchor_day']);
-    $end=billingDate($next)->modify('-1 day')->format('Y-m-d');
-    $amount=billingRate($shop,$packages,$end);
+    $start=$p['next_date'];
+    $custom=billingCustomEligible($shop)?query('SELECT cycle,amount_cents FROM bps_billing_custom_rates WHERE shop=? FOR UPDATE',$shopId)->fetch():false;
+    [$cycle,$amount,$end,$next]=billingScheduleTerms($shop,$packages,$start,(int)$p['anchor_day'],$custom?:null);
     if(query("SELECT id FROM bps_billing_invoices WHERE shop=? AND period_start<=? AND period_end>=? LIMIT 1",$shopId,$end,$start)->fetchColumn())throw new DomainException('This billing period overlaps an existing invoice. Review the ledger and next billing date.');
     // Due date is based on actual issue preparation date, not a potentially stale schedule.
     $due=billingDate($today)->modify('+'.(int)$p['terms_days'].' days')->format('Y-m-d');
     query("INSERT INTO bps_billing_invoices(shop,shop_name,email,package_name,cycle,period_start,period_end,created_at,due_date,amount_cents) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(),?,?)",
-        $shopId,$shop['name'],$p['email'],$shop['package_name'],$shop['cycle'],$start,$end,$due,$amount);
+        $shopId,$shop['name'],$p['email'],$shop['package_name']??'custom',$cycle,$start,$end,$due,$amount);
     $id=(int)$db->lastInsertId();
     query('UPDATE bps_billing_profiles SET next_date=?,updated_at=UTC_TIMESTAMP() WHERE shop=?',$next,$shopId);
     billingEvent($id,'created');
