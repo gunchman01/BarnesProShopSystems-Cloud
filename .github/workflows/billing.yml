@@ -20,8 +20,10 @@ jobs:
           php -l tests/billing-test.php
       - name: Prepare disposable management ledger
         run: |
+          test "$GITHUB_ACTIONS" = true && test "$RUNNER_ENVIRONMENT" = github-hosted || exit 2
           sudo systemctl start mysql
-          sudo mysql -e "CREATE DATABASE barnesps_management; CREATE USER 'billing_test'@'localhost' IDENTIFIED BY 'billing_test'; GRANT ALL ON barnesps_management.* TO 'billing_test'@'localhost';"
-          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql; do sudo mysql < "licensing/$file"; done
+          root() { MYSQL_PWD=root mysql -uroot "$@"; }
+          root -e "CREATE DATABASE barnesps_management; CREATE USER 'billing_test'@'localhost' IDENTIFIED BY 'billing_test'; GRANT ALL ON barnesps_management.* TO 'billing_test'@'localhost';"
+          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql; do root < "licensing/$file"; done
       - name: Verify billing schedules, ledger and mock emails
         run: php tests/billing-test.php
