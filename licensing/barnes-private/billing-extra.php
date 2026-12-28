@@ -32,7 +32,7 @@ function billingInvoicePdf(array $i): string {
         $line=preg_replace('/[[:cntrl:]]/',' ',(string)$line)??'';
         $enc=function_exists('iconv')?@iconv('UTF-8','Windows-1252//TRANSLIT',$line):false;
         if($enc===false)$enc=preg_replace('/[^\x20-\x7E]/','?',$line)??'';
-        foreach(explode("\n",wordwrap($enc,88,"\n",true)) as $chunk)$wrapped[]=$chunk;
+        foreach(explode("\n",wordwrap($enc,49,"\n",true)) as $chunk)$wrapped[]=$chunk;
     }
     $pages=array_chunk($wrapped,42);$objects=[1=>'<< /Type /Catalog /Pages 2 0 R >>',3=>'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];$kids=[];
     foreach($pages as $k=>$page){
@@ -60,8 +60,9 @@ function billingAutomationSince(array $mail,string $today): ?string {
 }
 // Durable reservation precedes any submission; repeated or uncertain sends never auto-retry.
 // The invoice snapshot and eligibility are checked under locks.
-function billingSendNotice(int $id,string $kind,string $token,array $mail,?array $stripe,string $today,callable $api='stripeBillingApi',?callable $transport=null): string {
+function billingSendNotice(int $id,string $kind,string $token,array $mail,?array $stripe,string $today,?callable $api=null,?callable $transport=null): string {
     global $db;
+    $api??='stripeBillingApi';
     if(!billingNoticeLive($mail,$stripe))throw new DomainException('Customer notices require live Stripe and a live (non-test) mail configuration.');
     if($transport===null&&($issue=billingMailIssue($mail)))throw new DomainException($issue);
     if(!in_array($kind,['receipt','reminder','resend'],true)||!preg_match('/^[a-f0-9]{64}$/D',$token))throw new DomainException('Invalid notice request.');
