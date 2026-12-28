@@ -71,7 +71,7 @@ function billingGenerate(int $shopId,array $packages,string $today): int {
     $start=$p['next_date'];
     $custom=billingCustomEligible($shop)?query('SELECT cycle,amount_cents FROM bps_billing_custom_rates WHERE shop=? FOR UPDATE',$shopId)->fetch():false;
     [$cycle,$amount,$end,$next]=billingScheduleTerms($shop,$packages,$start,(int)$p['anchor_day'],$custom?:null);
-    if(query("SELECT id FROM bps_billing_invoices WHERE shop=? AND period_start<=? AND period_end>=? LIMIT 1",$shopId,$end,$start)->fetchColumn())throw new DomainException('This billing period overlaps an existing invoice. Review the ledger and next billing date.');
+    if(query("SELECT id FROM bps_billing_invoices WHERE shop=? AND invoice_kind='subscription' AND period_start<=? AND period_end>=? LIMIT 1",$shopId,$end,$start)->fetchColumn())throw new DomainException('This billing period overlaps an existing invoice. Review the ledger and next billing date.');
     // Due date is based on actual issue preparation date, not a potentially stale schedule.
     $due=billingDate($today)->modify('+'.(int)$p['terms_days'].' days')->format('Y-m-d');
     query("INSERT INTO bps_billing_invoices(shop,shop_name,email,package_name,cycle,period_start,period_end,created_at,due_date,amount_cents) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(),?,?)",
@@ -81,11 +81,36 @@ function billingGenerate(int $shopId,array $packages,string $today): int {
     billingEvent($id,'created');
     return $id;
 }
+// One-time charges do not require or advance a subscription schedule.
+function billingCreateAdhoc(int $shopId,string $email,string $description,string $amount,string $due,string $today,string $token): int {
+    global $db;
+    $shop=query('SELECT id,name FROM pilot_shops WHERE id=? FOR UPDATE',$shopId)->fetch();
+    if(!$shop||query('SELECT shop FROM pilot_archive WHERE shop=?',$shopId)->fetchColumn())throw new DomainException('Shop is archived or unavailable.');
+    $description=trim($description);
+    if($description===''||strlen($description)>200||!preg_match('//u',$description)||preg_match('/[[:cntrl:]]/',$description))throw new DomainException('Enter a single-line invoice description (up to 200 bytes).');
+    $cents=billingCustomAmount($amount);
+    billingDate($today);billingDate($due);
+    if($due<$today)throw new DomainException('Due date cannot be before today.');
+    if(!preg_match('/^[a-f0-9]{64}$/D',$token))throw new DomainException('Reload the page and try again.');
+    if($email==='')$email=(string)query('SELECT email FROM bps_billing_profiles WHERE shop=?',$shopId)->fetchColumn();
+    if(!billingEmail($email))throw new DomainException('Enter a valid invoice recipient or save a billing email for this shop.');
+    $old=query('SELECT id,shop,email,description,amount_cents,due_date FROM bps_billing_invoices WHERE adhoc_request=? FOR UPDATE',$token)->fetch();
+    if($old){
+        if((int)$old['shop']!==$shopId||$old['email']!==$email||$old['description']!==$description||(int)$old['amount_cents']!==$cents||$old['due_date']!==$due)throw new DomainException('This invoice request has already been used. Reload the form.');
+        return (int)$old['id'];
+    }
+    query("INSERT INTO bps_billing_invoices(shop,shop_name,email,package_name,cycle,period_start,period_end,created_at,due_date,amount_cents,invoice_kind,description,adhoc_request) VALUES(?,?,?,'custom','adhoc',?,?,UTC_TIMESTAMP(),?,?,'adhoc',?,?)",$shopId,$shop['name'],$email,$today,$today,$due,$cents,$description,$token);
+    $id=(int)$db->lastInsertId();
+    billingEvent($id,'adhoc_created');
+    return $id;
+}
+function billingIsAdhoc(array $i): bool {return ($i['invoice_kind']??'subscription')==='adhoc';}
 function billingMessage(array $i): array {
     $number=billingNumber($i);
-    $subject='BPS subscription invoice '.$number;
+    $subject='BPS '.(billingIsAdhoc($i)?'one-time':'subscription').' invoice '.$number;
     $cycle=$i['cycle']==='annual'?'Annual':($i['cycle']==='founding'?'Founding monthly':'Monthly');
-    $body="Barnes Pro Shop Systems (BPS)\nInvoice: ".$number."\n\nBill to: ".$i['shop_name']."\nSubscription: ".ucfirst($i['package_name'])." — ".$cycle."\nService period: ".$i['period_start']." through ".$i['period_end']."\nPayment due: ".$i['due_date']."\nTotal due (USD): ".billingMoney((int)$i['amount_cents'])."\n\nPay online:\n".$i['payment_url']."\n\nThank you for choosing BPS.\nQuestions? Reply to this email.";
+    $details=billingIsAdhoc($i)?"\nOne-time charge: ".$i['description']:"\nSubscription: ".ucfirst($i['package_name'])." — ".$cycle."\nService period: ".$i['period_start']." through ".$i['period_end'];
+    $body="Barnes Pro Shop Systems (BPS)\nInvoice: ".$number."\n\nBill to: ".$i['shop_name'].$details."\nPayment due: ".$i['due_date']."\nTotal due (USD): ".billingMoney((int)$i['amount_cents'])."\n\nPay online:\n".$i['payment_url']."\n\nThank you for choosing BPS.\nQuestions? Reply to this email.";
     return [$subject,$body];
 }
 function billingMailConfig(): ?array {

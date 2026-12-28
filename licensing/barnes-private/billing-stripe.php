@@ -66,7 +66,7 @@ function stripeBillingApi(array $creds,string $method,string $path,array $params
     return $data;
 }
 function stripeBillingPriceParams(array $i,string $nonce): array {
-    return ['currency'=>'usd','unit_amount'=>(int)$i['amount_cents'],'product_data'=>['name'=>billingNumber($i).' — '.ucfirst($i['package_name']).' subscription','metadata'=>['bps_invoice'=>(string)$i['id'],'bps_nonce'=>$nonce]],'metadata'=>['bps_invoice'=>(string)$i['id'],'bps_nonce'=>$nonce]];
+    return ['currency'=>'usd','unit_amount'=>(int)$i['amount_cents'],'product_data'=>['name'=>billingNumber($i).' — '.(billingIsAdhoc($i)?$i['description']:ucfirst($i['package_name']).' subscription'),'metadata'=>['bps_invoice'=>(string)$i['id'],'bps_nonce'=>$nonce]],'metadata'=>['bps_invoice'=>(string)$i['id'],'bps_nonce'=>$nonce]];
 }
 function stripeBillingLinkParams(array $i,string $nonce,string $price): array {
     $meta=['bps_invoice'=>(string)$i['id'],'bps_nonce'=>$nonce];

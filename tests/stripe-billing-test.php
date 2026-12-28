@@ -106,3 +106,6 @@ rejects(fn()=>stripeBillingClose($live,['live'=>true],function($c,$m,$p,$a,$k=nu
     return $p==='payment_links/plink_live1'?['id'=>'plink_live1','active'=>false,'livemode'=>true]:['has_more'=>false,'data'=>[['id'=>'cs_complete']]];
 }),'Completed session blocks manual closure');
 echo "Stripe tests completed using fake requests; no live API calls.\n";
+$adhocInvoice=['id'=>100,'invoice_kind'=>'adhoc','description'=>'Custom feature development','amount_cents'=>15025,'package_name'=>'custom'];
+$price=stripeBillingPriceParams($adhocInvoice,str_repeat('a',64));
+check($price['unit_amount']===15025&&$price['product_data']['name']==='BPS-00000100 — Custom feature development','Stripe checkout identifies one-time enhancement and exact value');

@@ -28,7 +28,7 @@ jobs:
           sudo systemctl start mysql
           root() { MYSQL_PWD=root mysql -uroot "$@"; }
           root -e "CREATE DATABASE barnesps_management; CREATE USER 'billing_test'@'localhost' IDENTIFIED BY 'billing_test'; GRANT ALL ON barnesps_management.* TO 'billing_test'@'localhost';"
-          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql billing-custom.sql billing-custom.sql; do root < "licensing/$file"; done
+          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql billing-custom.sql billing-custom.sql billing-adhoc.sql billing-adhoc.sql; do root < "licensing/$file"; done
       - name: Verify billing schedules, ledger and mock emails
         run: |
           php tests/billing-test.php
