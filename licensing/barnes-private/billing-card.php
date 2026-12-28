@@ -80,7 +80,7 @@ function billingCardStart(array $quote,?array $config,callable $api): string {
         $customer=$v['id'];
     }
     $v=$m['session_id']?$api($creds,'GET','checkout/sessions/'.$m['session_id'],[]):
-        $api($creds,'POST','checkout/sessions',['mode'=>'setup','currency'=>'usd','payment_method_types'=>['card'],'customer'=>$customer,'metadata'=>$meta,'setup_intent_data'=>['metadata'=>$meta],'success_url'=>'https://admin.barnesproshopsystems.com/shop-billing.php?card_setup={CHECKOUT_SESSION_ID}','cancel_url'=>'https://admin.barnesproshopsystems.com/shop-billing.php'],'bps-card-setup-'.$nonce);
+        $api($creds,'POST','checkout/sessions',['mode'=>'setup','currency'=>'usd','allowed_payment_method_types'=>['card'],'customer'=>$customer,'metadata'=>$meta,'setup_intent_data'=>['metadata'=>$meta],'success_url'=>'https://admin.barnesproshopsystems.com/shop-billing.php?card_setup={CHECKOUT_SESSION_ID}','cancel_url'=>'https://admin.barnesproshopsystems.com/shop-billing.php'],'bps-card-setup-'.$nonce);
     if(!stripeId($v['id']??null,'cs_test_',180)||($v['livemode']??null)!==false||($v['mode']??null)!=='setup'||($v['customer']??null)!==$customer||!billingCardMetaMatches($v,$meta)||($m['session_id']&&$m['session_id']!==$v['id']))throw new DomainException('Stripe setup verification failed.');
     $url=$v['url']??'';
     if(($v['status']??null)!=='open'||!is_string($url)||!billingUrl($url)||parse_url($url,PHP_URL_HOST)!=='checkout.stripe.com')throw new DomainException('Setup session is no longer open. Refresh authorization status or revoke and start again.');

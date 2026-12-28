@@ -17,10 +17,13 @@ $quote=billingCardTerms($shop,$email);
 $meta=[];$complete=false;$pi=[];$confirms=0;$creates=0;
 $api=function($c,$method,$path,$params=[],$key=null)use(&$meta,&$complete,&$pi,&$confirms,&$creates){
     if($path==='customers'){$meta=$params['metadata'];return ['id'=>'cus_mock','livemode'=>false,'metadata'=>$meta];}
+    if($path==='checkout/sessions'){
+        check($method==='POST'&&($params['allowed_payment_method_types']??null)===['card']&&!array_key_exists('payment_method_types',$params),'Endive Checkout setup uses allowed_payment_method_types, card only');
+    }
     if($path==='checkout/sessions'||$path==='checkout/sessions/cs_test_mock')return ['id'=>'cs_test_mock','livemode'=>false,'mode'=>'setup','customer'=>'cus_mock','metadata'=>$meta,'status'=>$complete?'complete':'open','url'=>'https://checkout.stripe.com/c/pay/mock','setup_intent'=>'seti_mock'];
     if($path==='setup_intents/seti_mock')return ['id'=>'seti_mock','livemode'=>false,'customer'=>'cus_mock','status'=>'succeeded','usage'=>'off_session','metadata'=>$meta,'payment_method'=>'pm_mock'];
     if($path==='payment_methods/pm_mock')return ['id'=>'pm_mock','livemode'=>false,'customer'=>'cus_mock','type'=>'card'];
-    if($path==='payment_intents'){$creates++;$pi=$params+['id'=>'pi_mock','livemode'=>false,'status'=>'requires_confirmation'];return $pi;}
+    if($path==='payment_intents'){check(($params['payment_method_types']??null)===['card']&&!array_key_exists('allowed_payment_method_types',$params),'PaymentIntent retains its own card-only parameter');$creates++;$pi=$params+['id'=>'pi_mock','livemode'=>false,'status'=>'requires_confirmation'];return $pi;}
     if($path==='payment_intents/pi_mock/confirm'){$confirms++;check($params['off_session']==='true','Explicit off-session confirm');$pi['status']='succeeded';$pi['amount_received']=$pi['amount'];return $pi;}
     if($path==='payment_intents/pi_mock')return $pi;
     throw new RuntimeException('Unexpected mock path '.$path);
