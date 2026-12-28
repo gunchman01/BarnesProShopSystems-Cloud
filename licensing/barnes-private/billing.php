@@ -131,3 +131,30 @@ function billingDeliver(array $i,array $config,callable $transport): bool {
     }
     return $transport($to,$subject,$body,['From'=>$config['from'],'Reply-To'=>$config['from'],'Content-Type'=>'text/plain; charset=UTF-8']);
 }
+
+// Keep the existing mail configuration and mockable delivery contract. Only
+// return fixed diagnostic labels: server messages may contain private data.
+function billingMailAvailable(): bool {return is_callable('mail');}
+function billingMailSubmit(array $i,array $config,?callable $transport=null): array {
+    if($transport===null){
+        if(!billingMailAvailable())return [false,'PHP mail() is unavailable or disabled on this admin site. Ask AOD to enable PHP mail or configure an authenticated SMTP transport.'];
+        $transport=static function(string $to,string $subject,string $body,array $headers): bool {
+            $lines=[];foreach($headers as $name=>$value)$lines[]=$name.': '.$value;
+            return mail($to,$subject,$body,implode("\r\n",$lines));
+        };
+    }
+    $warning=false;
+    set_error_handler(static function(int $severity,string $message)use(&$warning):bool{
+        $warning=true;
+        // Never disclose the warning text (it can include private addresses/paths).
+        return true;
+    },E_WARNING|E_NOTICE);
+    try{
+        $ok=billingDeliver($i,$config,$transport);
+        if($ok)return [true,''];
+        return [false,$warning?'PHP mail reported a transport warning and did not confirm acceptance. Ask AOD to check the PHP/sendmail logs and sender authorization.':'PHP mail returned false: the local mail transport did not confirm acceptance. Ask AOD to check sender authorization and mail service.'];
+    }catch(Throwable $err){
+        error_log('BPS billing mail transport exception: '.get_class($err));
+        return [false,'PHP mail encountered a transport error. Acceptance is uncertain; check the AOD mail log before retrying.'];
+    }finally{restore_error_handler();}
+}

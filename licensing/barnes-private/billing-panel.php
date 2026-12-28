@@ -110,6 +110,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if($i['status']!=='draft'||!$shop||$archived)throw new DomainException('Only an active shop’s draft invoice can be sent.');
             if($liveStripe&&(!$liveStripe['link_id']||$i['payment_url']!==$liveStripe['link_url']||$liveStripe['issue']||$liveStripe['paid_at']))throw new DomainException('Resolve the Stripe link status before emailing.');
             if(!$mailConfig)throw new DomainException('Configure the private billing mail transport before sending.');
+            if(!billingMailAvailable())throw new DomainException('PHP mail() is unavailable or disabled on this admin site. Ask AOD to enable PHP mail or configure an authenticated SMTP transport. No email attempted.');
             if($isTest&&$testStripe&&$testStripe['link_url'])$i['payment_url']=$testStripe['link_url'];
             if(!billingUrl($i['payment_url'])||!billingEmail($i['email']))throw new DomainException('Save a valid payment link and recipient before sending.');
             if(!$isTest&&((($testStripe['link_url']??null)===$i['payment_url'])||str_starts_with($i['payment_url'],'https://buy.stripe.com/test_')))throw new DomainException('A Stripe test link cannot be sent to a real customer.');
@@ -118,9 +119,15 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             if($isTest){
                 // Never mark a test as a sent customer invoice.
                 $db->commit();
-                $ok=billingDeliver($i,$mailConfig,'mail');
-                if($ok)billingEvent($id,'test_accepted');
-                billingRedirect($ok?'Test message accepted by mail transport. Invoice remains a draft.':'Test submission failed. Check the mail transport.',$id);
+                [$ok,$issue]=billingMailSubmit($i,$mailConfig);
+                if($ok){
+                    try{billingEvent($id,'test_accepted');}
+                    catch(Throwable $err){
+                        error_log('BPS test mail accepted but invoice event failed: '.get_class($err));
+                        billingRedirect('Test message accepted by the mail transport, but invoice history could not be saved. Check your inbox before retrying. Invoice remains a draft.',$id);
+                    }
+                }
+                billingRedirect($ok?'Test message accepted by mail transport. Invoice remains a draft.':$issue.' Invoice remains a draft. Check your inbox before retrying.',$id);
             }
             if($liveStripe){
                 $liveCreds=stripeBillingCredentials($stripeConfig,'live');
@@ -130,11 +137,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             query("UPDATE bps_billing_invoices SET status='sending',attempted_at=UTC_TIMESTAMP() WHERE id=?",$id);
             billingEvent($id,'send_reserved');
             $db->commit();
-            try{$ok=billingDeliver($i,$mailConfig,'mail');}catch(Throwable $err){$ok=false;}
+            [$ok,$issue]=billingMailSubmit($i,$mailConfig);
             $db->beginTransaction();
             query("UPDATE bps_billing_invoices SET status=?,sent_at=IF(?=1,UTC_TIMESTAMP(),NULL) WHERE id=? AND status='sending'",$ok?'sent':'uncertain',(int)$ok,$id);
             billingEvent($id,$ok?'mail_accepted':'mail_uncertain');
-            $db->commit();billingRedirect($ok?'Invoice accepted by the mail transport. Delivery is not guaranteed.':'Mail result uncertain. Check with your provider before taking further action; no automatic retry.',$id);
+            $db->commit();billingRedirect($ok?'Invoice accepted by the mail transport. Delivery is not guaranteed.':'Mail result uncertain. '.$issue.' Check with your provider before taking further action; no automatic retry.',$id);
         }
         if($op==='paid'){
             if(!in_array($i['status'],['sent','uncertain','draft'],true)||billingPost('approve')!=='yes')throw new DomainException('Confirm payment was actually received.');
@@ -196,6 +203,7 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <div id="billing-notice"><?php if($notice):?><aside role="status"><?=e($notice)?></aside><?php endif?></div>
 <?php if(!$stripeCreds):?><aside>Automatic Stripe links are disabled. <?=e($stripeIssue??'Check the private Stripe configuration.')?> Manual payment links remain available.</aside><?php else:?><aside>Stripe <?=e(strtoupper($stripeMode))?> mode. <?= $stripeMode==='test'?'Test links cannot be sent as actual invoices or mark them paid.':'Live links accept a one-time payment; email approval remains separate.'?></aside><?php endif?>
 <?php if(!$mailConfig):?><aside>Invoice email is disabled until the private billing mail configuration is enabled. You can still prepare invoices.</aside><?php elseif($isTest):?><aside>Test mode: emails go only to <?=e($mailConfig['test_recipient'])?>; invoices remain drafts.</aside><?php endif?>
+<?php if($mailConfig&&!billingMailAvailable()):?><aside role="status">PHP mail() is unavailable or disabled on the admin site. Ask AOD to enable it or set up authenticated SMTP. Drafts and Stripe links remain available.</aside><?php endif?>
 <div class="shop-metrics billing-metrics"><?php foreach(['drafts'=>'Drafts','outstanding'=>'Outstanding / review','overdue'=>'Overdue','paid'=>'Recorded payments'] as $k=>$label):?><div><small><?=e($label)?></small><strong><?=billingMoney((int)$totals[$k])?></strong></div><?php endforeach?></div>
 <?php if($detail): $i=$detail;$iid=(int)$i['id'];$liveStripe=$stripeReady?stripeBillingRow($iid,'live'):null;$testStripe=$stripeReady?stripeBillingRow($iid,'test'):null;?>
 <section id="invoice"><header><h2><?=e(billingNumber($i))?></h2><b><?=e(ucfirst($i['status']))?></b><a href="./?billing=1#ledger">Close invoice</a></header>

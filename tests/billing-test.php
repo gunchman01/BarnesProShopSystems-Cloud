@@ -100,3 +100,13 @@ $db->beginTransaction();rejects(fn()=>billingCreateAdhoc($extraShop,'saved@examp
 $db->beginTransaction();rejects(fn()=>billingCreateAdhoc($extraShop,'saved@example.com','Test','45','2026-12-31','2027-01-01',str_repeat('d',64)),'Past due date rejected');$db->rollBack();
 query("INSERT INTO pilot_archive(shop,archived_utc,confirmation) VALUES(?,UTC_TIMESTAMP(),REPEAT('a',32))",$extraShop);
 $db->beginTransaction();rejects(fn()=>billingCreateAdhoc($extraShop,'saved@example.com','Test','45','2027-01-31','2027-01-01',str_repeat('d',64)),'Archived shop cannot receive one-time charge');$db->rollBack();
+$mailCfg=['from'=>'billing@example.com','test_recipient'=>'test@example.com'];
+[$ok,$issue]=billingMailSubmit($one,$mailCfg,function($to,$subject,$body,$headers){return $to==='test@example.com'&&str_starts_with($subject,'[TEST]')&&$headers['From']==='billing@example.com';});
+check($ok&&$issue==='','Mail diagnostics preserve test recipient override');
+[$ok,$issue]=billingMailSubmit($one,$mailCfg,fn()=>false);
+check(!$ok&&str_contains($issue,'returned false'),'Rejected mail submission explained');
+[$ok,$issue]=billingMailSubmit($one,$mailCfg,function(){fopen('/nonexistent/private-email-secret','r');return false;});
+
+check(!$ok&&str_contains($issue,'transport warning')&&!str_contains($issue,'private-email-secret'),'Transport warnings diagnosed without leaking details');
+[$ok,$issue]=billingMailSubmit($one,$mailCfg,function(){throw new RuntimeException('private@example.com');});
+check(!$ok&&str_contains($issue,'uncertain')&&!str_contains($issue,'private@example.com'),'Transport exceptions sanitized; acceptance uncertain');
