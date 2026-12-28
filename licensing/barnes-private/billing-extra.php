@@ -105,3 +105,37 @@ function billingSendNotice(int $id,string $kind,string $token,array $mail,?array
         return $ok?'Notice accepted by mail transport.':'Notice result uncertain. '.$issue.' No automatic retry.';
     }catch(Throwable $err){if($db->inTransaction())$db->rollBack();throw $err;}
 }
+
+// Caller must lock the invoice first (consistent with Stripe and send actions).
+function billingHidden(int $id,bool $lock=false): ?string {
+    $kind=query('SELECT kind FROM bps_billing_hidden WHERE invoice=?'.($lock?' FOR UPDATE':''),$id)->fetchColumn();
+    return $kind===false?null:(string)$kind;
+}
+function billingCanDeleteDraft(array $i,?array $liveStripe): bool {
+    return $i['status']==='draft'&&!$liveStripe&&$i['payment_url']===''&&empty($i['attempted_at'])&&empty($i['sent_at'])&&empty($i['paid_at']);
+}
+function billingHideInvoice(array $i,?array $liveStripe,string $kind): void {
+    $id=(int)$i['id'];
+    if(billingHidden($id,true)!==null)throw new DomainException('Invoice is already removed from the current ledger.');
+    if($kind==='deleted'){
+        if(!billingCanDeleteDraft($i,$liveStripe))throw new DomainException('Only unsent drafts without a live payment link or reservation can be deleted. Resolve the payment link or void the invoice first.');
+        // Void while in trash so even a stale request cannot create a live link.
+        // Keep the period and audit history; restoration reopens this same draft.
+        query("UPDATE bps_billing_invoices SET status='void',voided_at=UTC_TIMESTAMP() WHERE id=?",$id);
+    }elseif($kind==='archived'){
+        if(!in_array($i['status'],['sent','paid','void'],true))throw new DomainException('Archive sent, paid or void invoices only. Resolve uncertain or sending invoices first.');
+    }else throw new DomainException('Unknown removal action.');
+    query('INSERT INTO bps_billing_hidden(invoice,kind,hidden_at) VALUES(?,?,UTC_TIMESTAMP())',$id,$kind);
+    billingEvent($id,$kind==='deleted'?'draft_deleted':'invoice_archived');
+}
+function billingRestoreInvoice(array $i,?array $liveStripe): string {
+    $id=(int)$i['id'];$kind=billingHidden($id,true);
+    if(!$kind)throw new DomainException('Invoice is already in the current ledger.');
+    if($kind==='deleted'){
+        if($i['status']!=='void'||$liveStripe||$i['payment_url']!==''||$i['attempted_at']||$i['sent_at']||$i['paid_at'])throw new DomainException('This draft changed after deletion. Review its payment history before restoring.');
+        query("UPDATE bps_billing_invoices SET status='draft',voided_at=NULL WHERE id=?",$id);
+    }
+    query('DELETE FROM bps_billing_hidden WHERE invoice=?',$id);
+    billingEvent($id,$kind==='deleted'?'draft_restored':'invoice_unarchived');
+    return $kind;
+}

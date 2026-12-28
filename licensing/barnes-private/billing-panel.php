@@ -19,16 +19,16 @@ function billingPost(string $field): string {
     return trim($v);
 }
 try {
-    foreach(['bps_billing_profiles','bps_billing_invoices','bps_billing_events','bps_billing_custom_rates','bps_billing_notices'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 1');
+    foreach(['bps_billing_profiles','bps_billing_invoices','bps_billing_events','bps_billing_custom_rates','bps_billing_notices','bps_billing_hidden'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 1');
     query('SELECT invoice_kind,description,adhoc_request,subscription_period_start FROM bps_billing_invoices LIMIT 1');
 } catch(Throwable $err) {
     http_response_code(503);
-    exit('Billing is not installed yet. Import billing.sql, billing-custom.sql, billing-adhoc.sql and billing-admin-enhancements.sql into the management database and verify table permissions. Shop licensing is unchanged.');
+    exit('Billing is not installed yet. Import billing.sql, billing-custom.sql, billing-adhoc.sql billing-admin-enhancements.sql and billing-visibility.sql into the management database and verify table permissions. Shop licensing is unchanged.');
 }
 if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['pdf'])){
     $pdfId=filter_var($_GET['pdf'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
     $invoice=$pdfId?query('SELECT * FROM bps_billing_invoices WHERE id=?',$pdfId)->fetch():false;
-    if(!$invoice)stop(404,'Invoice unavailable.');
+    if(!$invoice||billingHidden((int)$invoice['id'])==='deleted')stop(404,'Invoice unavailable. Restore a deleted draft before downloading.');
     $pdf=billingInvoicePdf($invoice);
     header('Content-Type: application/pdf');header('Content-Disposition: attachment; filename="'.billingNumber($invoice).'.pdf"');
     echo $pdf;exit;
@@ -90,11 +90,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             billingRedirect($created.' draft invoice(s) created. Nothing emailed. '.implode(' ',$errors),$op==='generate'&&$created?$invoice:0,$op==='generate'&&!$created?$id:0);
         }
         if($op==='resend'){
+            if(billingHidden($id)!==null)throw new DomainException('Restore the invoice before resending.');
             if(billingPost('approve')!=='yes'||!$mailConfig)throw new DomainException('Review and approve the resend.');
             $msg=billingSendNotice($id,'resend',billingPost('request'),$mailConfig,$stripeConfig,$today);
             billingRedirect($msg,$id);
         }
         if($op==='test_receipt'){
+            if(billingHidden($id)!==null)throw new DomainException('Restore the invoice before emailing.');
             if(!$isTest||!$mailConfig||billingPost('approve')!=='yes')throw new DomainException('Test recipient and approval required.');
             $i=query('SELECT * FROM bps_billing_invoices WHERE id=?',$id)->fetch();
             $r=stripeBillingRow($id,'test');
@@ -104,6 +106,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
             billingRedirect($ok?'Test payment confirmation accepted. Actual invoice unchanged.':$issue,$id);
         }
         if($op==='stripe_create'){
+            if(billingHidden($id)!==null)throw new DomainException('Restore the invoice before creating a payment link.');
             if(!$stripeReady||!$stripeCreds)throw new DomainException('Configure Stripe privately before generating a payment link.');
             if(billingPost('approve')!=='yes')throw new DomainException('Confirm creation of this one-time Stripe payment link.');
             $shopId=query('SELECT shop FROM bps_billing_invoices WHERE id=?',$id)->fetchColumn();
@@ -121,6 +124,17 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         if(!$i)throw new DomainException('Invoice unavailable.');
         $liveStripe=stripeBillingRow($id,'live',true);
         $testStripe=stripeBillingRow($id,'test',true);
+        if(in_array($op,['delete_draft','archive_invoice','restore_invoice'],true)){
+            if(billingPost('approve')!=='yes')throw new DomainException('Confirm the invoice action.');
+            if($op==='restore_invoice'){
+                billingRestoreInvoice($i,$liveStripe);
+                $db->commit();billingRedirect('Invoice restored to the current ledger.',$id);
+            }
+            $kind=$op==='delete_draft'?'deleted':'archived';
+            billingHideInvoice($i,$liveStripe,$kind);
+            $db->commit();billingRedirect($kind==='deleted'?'Draft deleted and moved to Trash. Its invoice number and schedule history are retained.':'Invoice archived. Financial records and any outstanding balance are unchanged.');
+        }
+        if(billingHidden($id,true)!==null)throw new DomainException('Restore the invoice before making changes.');
         if($op==='edit'){
             if($i['status']!=='draft')throw new DomainException('Only drafts can be edited.');
             $email=billingPost('email');$url=$liveStripe?$i['payment_url']:billingPost('payment_url');
@@ -200,25 +214,29 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         throw new DomainException('Unknown billing action.');
     }catch(DomainException $err){
         if($db->inTransaction())$db->rollBack();
-        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt'],true)?$id:0,($op??'')==='profile'?$id:0);
+        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','delete_draft','archive_invoice','restore_invoice'],true)?$id:0,($op??'')==='profile'?$id:0);
     }catch(Throwable $err){
         if($db->inTransaction())$db->rollBack();
         error_log('BPS billing operation failed at '.basename($err->getFile()).':'.$err->getLine());
-        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt'],true)?$id:0,($op??'')==='profile'?$id:0);
+        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt','delete_draft','archive_invoice','restore_invoice'],true)?$id:0,($op??'')==='profile'?$id:0);
     }
 }
 $notice=$_SESSION['billing_notice']??'';unset($_SESSION['billing_notice']);
 $profiles=query('SELECT s.id,s.name,s.enabled AS license_enabled,s.expires,p.package_name,p.cycle,p.founder_number,p.founder_end,b.email,b.next_date,b.anchor_day,b.terms_days,b.enabled,c.cycle AS custom_cycle,c.amount_cents AS custom_amount FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN bps_billing_profiles b ON b.shop=s.id LEFT JOIN bps_billing_custom_rates c ON c.shop=s.id LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL ORDER BY s.name')->fetchAll();
 [$mrr,$mrrCount,$mrrExcluded]=billingMrr($profiles,$packages,$today);
-$totals=query("SELECT COUNT(*) AS total,COALESCE(SUM(IF(status='draft',amount_cents,0)),0) AS drafts,COALESCE(SUM(IF(status IN ('sending','sent','uncertain'),amount_cents,0)),0) AS outstanding,COALESCE(SUM(IF(status='sent' AND due_date<?,amount_cents,0)),0) AS overdue,COALESCE(SUM(IF(status='paid',amount_cents,0)),0) AS paid FROM bps_billing_invoices",$today)->fetch();
+$totals=query("SELECT COUNT(*) AS total,COALESCE(SUM(IF(status='draft',amount_cents,0)),0) AS drafts,COALESCE(SUM(IF(status IN ('sending','sent','uncertain'),amount_cents,0)),0) AS outstanding,COALESCE(SUM(IF(status='sent' AND due_date<?,amount_cents,0)),0) AS overdue,COALESCE(SUM(IF(status='paid',amount_cents,0)),0) AS paid FROM bps_billing_invoices i LEFT JOIN bps_billing_hidden h ON h.invoice=i.id WHERE h.kind IS NULL OR h.kind='archived'",$today)->fetch();
 $status=is_string($_GET['status']??null)?$_GET['status']:'all';
 $allowed=['all','draft','sending','sent','uncertain','paid','void','overdue'];if(!in_array($status,$allowed,true))$status='all';
-$where=$status==='all'?'1=1':($status==='overdue'?"status='sent' AND due_date<UTC_DATE()":"status=?");
+$view=is_string($_GET['view']??null)?$_GET['view']:'current';
+$views=['current'=>'Current invoices','archived'=>'Archived invoices','deleted'=>'Deleted drafts / Trash'];
+if(!isset($views[$view]))$view='current';
+$visibility=$view==='current'?'h.invoice IS NULL':($view==='archived'?"h.kind='archived'":"h.kind='deleted'");
+$where=$visibility.' AND '.($status==='all'?'1=1':($status==='overdue'?"i.status='sent' AND i.due_date<UTC_DATE()":"i.status=?"));
 $args=in_array($status,['all','overdue'],true)?[]:[$status];
-$total=(int)query('SELECT COUNT(*) FROM bps_billing_invoices WHERE '.$where,...$args)->fetchColumn();
+$total=(int)query('SELECT COUNT(*) FROM bps_billing_invoices i LEFT JOIN bps_billing_hidden h ON h.invoice=i.id WHERE '.$where,...$args)->fetchColumn();
 $page=max(1,min((int)ceil($total/50)?:1,(int)($_GET['page']??1)));
 $offset=($page-1)*50;
-$invoices=query('SELECT i.*,t.paid_at AS test_paid_at,t.issue AS test_issue FROM bps_billing_invoices i LEFT JOIN bps_billing_stripe t ON t.invoice=i.id AND t.mode=\'test\' WHERE '.$where.' ORDER BY i.id DESC LIMIT 50 OFFSET '.$offset,...$args)->fetchAll();
+$invoices=query('SELECT i.*,h.kind AS hidden_kind,t.paid_at AS test_paid_at,t.issue AS test_issue FROM bps_billing_invoices i LEFT JOIN bps_billing_hidden h ON h.invoice=i.id LEFT JOIN bps_billing_stripe t ON t.invoice=i.id AND t.mode=\'test\' WHERE '.$where.' ORDER BY i.id DESC LIMIT 50 OFFSET '.$offset,...$args)->fetchAll();
 $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE id=?',(int)$_GET['invoice'])->fetch():false;
 ?>
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Billing &amp; invoices</title><link rel="icon" href="/bps-logo.png"><link rel="stylesheet" href="portal.css?v=billing1"></head><body><main>
@@ -229,10 +247,21 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <?php if(!$mailConfig):?><aside>Invoice email is disabled until the private billing mail configuration is enabled. You can still prepare invoices.</aside><?php elseif($isTest):?><aside>Test mode: emails go only to <?=e($mailConfig['test_recipient'])?>; invoices remain drafts.</aside><?php endif?>
 <?php if($mailConfig): $mailIssue=billingMailIssue($mailConfig);?><aside role="status"><?php if($mailIssue):?><?=e($mailIssue)?> Drafts and Stripe links remain available.<?php else:?>Email transport: <?=billingMailTransport($mailConfig)==='smtp'?'Authenticated SMTP (test delivery to verify)':'PHP mail'?>.<?php endif?></aside><?php endif?>
 <div class="shop-metrics billing-metrics"><div><small>Estimated monthly recurring revenue</small><strong><?=billingMoney($mrr)?></strong><small><?=$mrrCount?> active scheduled shops<?= $mrrExcluded?' · '.$mrrExcluded.' invalid schedule(s) excluded':''?></small></div><?php foreach(['drafts'=>'Drafts','outstanding'=>'Outstanding / review','overdue'=>'Overdue','paid'=>'Recorded payments'] as $k=>$label):?><div><small><?=e($label)?></small><strong><?=billingMoney((int)$totals[$k])?></strong></div><?php endforeach?></div>
-<?php if($detail): $i=$detail;$iid=(int)$i['id'];$liveStripe=$stripeReady?stripeBillingRow($iid,'live'):null;$testStripe=$stripeReady?stripeBillingRow($iid,'test'):null;?>
-<section id="invoice"><header><h2><?=e(billingNumber($i))?></h2><b><?=e(ucfirst($i['status']))?></b><a href="./?billing=1&amp;pdf=<?=$iid?>">Download PDF</a><a href="./?billing=1#ledger">Close invoice</a></header>
+<?php if($detail): $i=$detail;$iid=(int)$i['id'];$liveStripe=$stripeReady?stripeBillingRow($iid,'live'):null;$testStripe=$stripeReady?stripeBillingRow($iid,'test'):null;$hidden=billingHidden($iid);?>
+<section id="invoice"><header><h2><?=e(billingNumber($i))?></h2><b><?=e($hidden==='deleted'?'Deleted draft':($hidden==='archived'?'Archived · '.ucfirst($i['status']):ucfirst($i['status'])))?></b><?php if($hidden!=='deleted'):?><a href="./?billing=1&amp;pdf=<?=$iid?>">Download PDF</a><?php endif?><a href="./?billing=1#ledger">Close invoice</a></header>
 <p><?=e($i['shop_name'])?> · <?php if(billingIsAdhoc($i)):?>One-time charge · <?=e($i['description'])?><?php else:?><?=e(ucfirst($i['package_name']))?> · <?=e($i['cycle'])?> · <?=e($i['period_start'])?> through <?=e($i['period_end'])?><?php endif?></p>
 <h2><?=billingMoney((int)$i['amount_cents'])?> USD</h2><p>Due <?=e($i['due_date'])?> · Recipient <?=e($i['email'])?></p>
+<?php if($hidden):?>
+<aside><?= $hidden==='deleted'?'This draft is in Trash and cannot be sent or paid. Restore it to use the same invoice number.':'Archived invoices remain part of the financial ledger. Outstanding balances and configured reminders remain active.' ?></aside>
+<?php billingForm('restore_invoice',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Restore this invoice to the current ledger</label><button>Restore invoice</button></form>
+<?php else:?>
+<?php if(billingCanDeleteDraft($i,$liveStripe)):?>
+<details><summary>Delete draft</summary><p>This moves the unsent draft to Trash. It does not reset the subscription schedule or delete Stripe test history. You can restore it later. Test payment links may remain available in Stripe sandbox.</p>
+<?php billingForm('delete_draft',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Delete this draft from the current ledger</label><button class="quiet">Delete draft</button></form></details>
+<?php elseif(in_array($i['status'],['sent','paid','void'],true)):?>
+<details><summary>Archive invoice</summary><p>Hide this invoice from the current list without refunding, cancelling or changing any outstanding balance. Configured reminders still apply.</p>
+<?php billingForm('archive_invoice',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Archive this invoice</label><button class="quiet">Archive invoice</button></form></details>
+<?php endif?>
 <?php if($i['status']==='draft'): ?>
 <?php billingForm('edit',$iid)?><label>Invoice recipient<input required type="email" name="email" maxlength="254" value="<?=e($i['email'])?>"></label><?php if(!$liveStripe):?><label>Manual Stripe payment link (HTTPS)<input type="url" name="payment_url" maxlength="2048" value="<?=e($i['payment_url'])?>" placeholder="Paste a link or generate one below"></label><?php else:?><p>Payment link is managed by Stripe.</p><?php endif?><button>Save draft</button></form>
 <?php endif?>
@@ -255,6 +284,7 @@ billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="
 <?php if(in_array($i['status'],['draft','sent','uncertain'],true)):?><details><summary>Record payment or void invoice</summary><?php billingForm('paid',$iid)?><label>Payment reference<input required name="reference" maxlength="160" placeholder="Stripe payment ID or other payment reference"></label><label><input required type="checkbox" name="approve" value="yes"> Full payment received</label><button>Mark paid</button></form><hr><?php billingForm('void',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Void this unpaid invoice; retain its history</label><button class="quiet">Void invoice</button></form></details><?php endif?>
 <?php if($i['status']==='sending'):billingForm('review',$iid)?><label><input required type="checkbox" name="approve" value="yes"> I checked the mail transport; mark for manual review (after 15 minutes)</label><button class="quiet">Mark uncertain</button></form><?php endif?>
 <?php if($i['status']==='paid'):?><p>Payment recorded <?=e($i['paid_at'])?> UTC · <?=e($i['payment_reference'])?></p><?php endif?>
+<?php endif /* not hidden */?>
 <details><summary>Notice delivery history</summary><?php foreach(query('SELECT kind,status,attempted_at FROM bps_billing_notices WHERE invoice=? ORDER BY id DESC',$iid)->fetchAll() as $n):?><p><?=e($n['kind'])?> · <?=e($n['status'])?> · <?=e($n['attempted_at'])?> UTC</p><?php endforeach?></details>
 <details><summary>Invoice activity</summary><?php foreach(query('SELECT event,occurred FROM bps_billing_events WHERE invoice=? ORDER BY id DESC',$iid)->fetchAll() as $event):?><p><?=e($event['occurred'])?> UTC · <?=e(str_replace('_',' ',$event['event']))?></p><?php endforeach?></details>
 </section><?php endif?>
@@ -273,10 +303,10 @@ billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="
 <?php billingForm('profile',$id)?><label>Billing email<input required type="email" name="email" maxlength="254" value="<?=e($s['email']??'')?>"></label><label>Next service period starts<input required type="date" name="next_date" value="<?=e($s['next_date']??$today)?>"></label><label>Payment terms (days)<input type="number" name="terms" required min="0" max="90" value="<?=e($s['terms_days']??0)?>"></label><?php if($customEligible):?><label>Custom billing cycle<select name="custom_cycle"><option value="monthly" <?=$s['custom_cycle']!=='annual'?'selected':''?>>Monthly</option><option value="annual" <?=$s['custom_cycle']==='annual'?'selected':''?>>Yearly</option></select></label><label>Custom amount (USD)<input type="number" name="custom_amount" min="0.50" max="999999.99" step="0.01" value="<?=e($s['custom_amount']!==null?number_format((int)$s['custom_amount']/100,2,'.',''):'')?>" placeholder="e.g. 35.00"></label><?php endif?><label><input type="checkbox" name="enabled" <?=$s['enabled']?'checked':''?>> Include in due billing</label><button>Save schedule</button></form>
 <?php if($due):billingForm('generate',$id)?><button class="quiet">Generate next invoice</button></form><?php endif?></details><?php endforeach?>
 </section>
-<section id="ledger"><header><h2>Invoice ledger</h2><form method="get" action="./"><input type="hidden" name="billing" value="1"><label>Status<select name="status"><?php foreach($allowed as $opt):?><option value="<?=e($opt)?>" <?=$opt===$status?'selected':''?>><?=e(ucfirst($opt))?></option><?php endforeach?></select></label><button class="quiet">Filter</button></form></header>
+<section id="ledger"><header><h2>Invoice ledger</h2><form method="get" action="./"><input type="hidden" name="billing" value="1"><label>View<select name="view"><?php foreach($views as $key=>$label):?><option value="<?=e($key)?>" <?=$key===$view?'selected':''?>><?=e($label)?></option><?php endforeach?></select></label><label>Status<select name="status"><?php foreach($allowed as $opt):?><option value="<?=e($opt)?>" <?=$opt===$status?'selected':''?>><?=e(ucfirst($opt))?></option><?php endforeach?></select></label><button class="quiet">Filter</button></form></header>
 <div class="billing-table"><table><thead><tr><th>Invoice</th><th>Shop</th><th>Period / charge</th><th>Due</th><th>Total</th><th>Status</th></tr></thead><tbody>
-<?php foreach($invoices as $i):?><tr><td><a href="./?billing=1&amp;invoice=<?=(int)$i['id']?>#invoice"><?=e(billingNumber($i))?></a></td><td><?=e($i['shop_name'])?></td><td><?php if(billingIsAdhoc($i)):?>One-time · <?=e($i['description'])?><?php else:?><?=e($i['period_start'])?> – <?=e($i['period_end'])?><?php endif?></td><td><?=e($i['due_date'])?></td><td><?=billingMoney((int)$i['amount_cents'])?></td><td><?=e($i['status']==='sent'&&$i['due_date']<$today?'Overdue':ucfirst($i['status']))?><?php if($i['test_issue']):?> <small>Test payment review</small><?php elseif($i['test_paid_at']):?> <small>Test payment confirmed</small><?php endif?></td></tr><?php endforeach?>
+<?php foreach($invoices as $i):?><tr><td><a href="./?billing=1&amp;invoice=<?=(int)$i['id']?>#invoice"><?=e(billingNumber($i))?></a></td><td><?=e($i['shop_name'])?></td><td><?php if(billingIsAdhoc($i)):?>One-time · <?=e($i['description'])?><?php else:?><?=e($i['period_start'])?> – <?=e($i['period_end'])?><?php endif?></td><td><?=e($i['due_date'])?></td><td><?=billingMoney((int)$i['amount_cents'])?></td><td><?=e($i['hidden_kind']==='deleted'?'Deleted draft':($i['status']==='sent'&&$i['due_date']<$today?'Overdue':ucfirst($i['status'])))?><?php if($i['test_issue']):?> <small>Test payment review</small><?php elseif($i['test_paid_at']):?> <small>Test payment confirmed</small><?php endif?></td></tr><?php endforeach?>
 <?php if(!$invoices):?><tr><td colspan="6">No invoices match this filter.</td></tr><?php endif?>
 </tbody></table></div>
-<p><?= $total ?> invoice(s) · Page <?= $page ?> of <?=max(1,(int)ceil($total/50))?> <?php if($page>1):?><a href="./?billing=1&amp;status=<?=e($status)?>&amp;page=<?=$page-1?>#ledger">Previous</a> <?php endif?><?php if($page*50<$total):?><a href="./?billing=1&amp;status=<?=e($status)?>&amp;page=<?=$page+1?>#ledger">Next</a><?php endif?></p>
+<p><?= $total ?> invoice(s) · Page <?= $page ?> of <?=max(1,(int)ceil($total/50))?> <?php if($page>1):?><a href="./?billing=1&amp;status=<?=e($status)?>&amp;view=<?=e($view)?>&amp;page=<?=$page-1?>#ledger">Previous</a> <?php endif?><?php if($page*50<$total):?><a href="./?billing=1&amp;status=<?=e($status)?>&amp;view=<?=e($view)?>&amp;page=<?=$page+1?>#ledger">Next</a><?php endif?></p>
 </section></main></body></html>

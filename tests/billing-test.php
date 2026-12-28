@@ -189,3 +189,20 @@ query("UPDATE bps_billing_invoices SET status='paid',paid_at=UTC_TIMESTAMP() WHE
 rejects(fn()=>billingSendNotice($noticeInvoice,'resend',str_repeat('3',64),$liveMail,$liveStripe,'2027-01-08',$api,$transport),'Paid invoice cannot be resent with payment link');
 check(str_contains(billingSendNotice($noticeInvoice,'receipt',str_repeat('4',64),$liveMail,$liveStripe,'2027-01-08',$api,$transport),'accepted'),'Payment confirmation accepted');
 check(str_contains($messages[2][1],'payment confirmation')&&!str_contains($messages[2][2],'Pay online'),'Receipt contains no payment link');
+// A draft with a confirmed sandbox payment can be removed without destroying
+// the ledger, schedule, or payment history.
+$db->beginTransaction();$trash=billingCreateAdhoc($noticeShop,'trash@example.com','Sandbox enhancement','60','2027-01-31','2027-01-01',str_repeat('7',64));$db->commit();
+query("INSERT INTO bps_billing_stripe(invoice,mode,nonce,reserved_at,link_id,link_url,paid_at) VALUES(?,'test',REPEAT('3',64),UTC_TIMESTAMP(),'plink_trash_test','https://buy.stripe.com/test_trash',UTC_TIMESTAMP())",$trash);
+$db->beginTransaction();$trashRow=query('SELECT * FROM bps_billing_invoices WHERE id=? FOR UPDATE',$trash)->fetch();billingHideInvoice($trashRow,null,'deleted');$db->commit();
+check(billingHidden($trash)==='deleted'&&query('SELECT status FROM bps_billing_invoices WHERE id=?',$trash)->fetchColumn()==='void','Deleted draft is moved to trash and cannot generate a link');
+check(stripeBillingRow($trash,'test')['paid_at']!==null,'Sandbox payment history retained');
+$db->beginTransaction();$trashRow=query('SELECT * FROM bps_billing_invoices WHERE id=? FOR UPDATE',$trash)->fetch();billingRestoreInvoice($trashRow,null);$db->commit();
+check(billingHidden($trash)===null&&query('SELECT status FROM bps_billing_invoices WHERE id=?',$trash)->fetchColumn()==='draft','Trash restore reopens same invoice');
+$liveDraft=$trashRow;$liveDraft['status']='draft';$liveDraft['payment_url']='https://buy.stripe.com/live_any';
+check(!billingCanDeleteDraft($liveDraft,null)&&!billingCanDeleteDraft(array_replace($liveDraft,['payment_url'=>'']),['reserved_at'=>'today']),'Draft with manual or reserved live payment link protected');
+$db->beginTransaction();$paidRow=query('SELECT * FROM bps_billing_invoices WHERE id=? FOR UPDATE',$noticeInvoice)->fetch();
+rejects(fn()=>billingHideInvoice($paidRow,stripeBillingRow($noticeInvoice,'live',true),'deleted'),'Paid invoice cannot be deleted');$db->rollBack();
+$db->beginTransaction();$paidRow=query('SELECT * FROM bps_billing_invoices WHERE id=? FOR UPDATE',$noticeInvoice)->fetch();billingHideInvoice($paidRow,stripeBillingRow($noticeInvoice,'live',true),'archived');$db->commit();
+check(billingHidden($noticeInvoice)==='archived'&&query('SELECT status FROM bps_billing_invoices WHERE id=?',$noticeInvoice)->fetchColumn()==='paid','Paid archive preserves financial status');
+$db->beginTransaction();$paidRow=query('SELECT * FROM bps_billing_invoices WHERE id=? FOR UPDATE',$noticeInvoice)->fetch();billingRestoreInvoice($paidRow,stripeBillingRow($noticeInvoice,'live',true));$db->commit();
+check(billingHidden($noticeInvoice)===null&&query('SELECT status FROM bps_billing_invoices WHERE id=?',$noticeInvoice)->fetchColumn()==='paid','Paid invoice unarchives unchanged');
