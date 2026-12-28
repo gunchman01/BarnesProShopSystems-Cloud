@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 require dirname(__DIR__).'/barnes-private/portal.php';
+require_once dirname(__DIR__).'/barnes-private/admin-auth.php';
+try{$auth=adminAuthRow();}catch(Throwable $err){stop(503,'Import billing-admin-enhancements.sql into the management database before deploying this admin update.');}
+$ownerIdentity=adminAuthIdentity($auth,$cfg['admin_hash']);
 header("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 $onboard=is_readable(dirname(__DIR__).'/barnes-private/shops.php');
 if($onboard)require dirname(__DIR__).'/barnes-private/onboard.php';
@@ -36,7 +39,7 @@ function lostSession():never{
  stop(503,'S3 - PHP could not restore the owner session. Reopen the admin home page. If repeated, ask AOD to check PHP session storage.');
 }
 if(isset($_GET['signed'])&&(!$restored||!isset($_SESSION['owner'])))lostSession();
-if(($_SESSION['until']??0)<time()||($_SESSION['owner']??'')!==$cfg['admin_hash'])unset($_SESSION['owner']);
+if(($_SESSION['until']??0)<time()||($_SESSION['owner']??'')!==$ownerIdentity)unset($_SESSION['owner']);
 $_SESSION['csrf']??=bin2hex(random_bytes(24));
 function e($v){return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function form($op,$id=0){
@@ -71,12 +74,31 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  $op=$_POST['op']??'';
  if($op==='logout'){$_SESSION=[];session_destroy();redirect();}
  if($op==='login'){
-  if(!hash_equals($cfg['admin_hash'],hash('sha256',trim($_POST['key']??''))))problem('Sign-in failed.');
+  $secret=is_string($_POST['key']??null)?$_POST['key']:'';
+  $db->beginTransaction();$auth=adminAuthRow(true);
+  $valid=adminAuthCheck($auth,$cfg['admin_hash'],$secret);
+  $db->commit();
+  if(!$valid)problem('Sign-in failed. After five failed attempts, wait five minutes before trying again.');
+  $ownerIdentity=adminAuthIdentity($auth,$cfg['admin_hash']);
   if(!session_regenerate_id(true))stop(503,'S6 - PHP could not renew the owner session.');
-  $_SESSION=['csrf'=>bin2hex(random_bytes(24)),'owner'=>$cfg['admin_hash'],'until'=>time()+1800];
+  $_SESSION=['csrf'=>bin2hex(random_bytes(24)),'owner'=>$ownerIdentity,'until'=>time()+1800];
   redirect(true);
  }
  if(!isset($_SESSION['owner']))stop(403,'Sign in again.');
+ if($op==='change_password'){
+  $current=is_string($_POST['current_password']??null)?$_POST['current_password']:'';
+  $new=is_string($_POST['new_password']??null)?$_POST['new_password']:'';
+  $confirm=is_string($_POST['confirm_password']??null)?$_POST['confirm_password']:'';
+  try{$hash=adminAuthPassword($new,$confirm);}catch(DomainException $err){problem($err->getMessage());}
+  $db->beginTransaction();$auth=adminAuthRow(true);
+  if(!hash_equals(adminAuthIdentity($auth,$cfg['admin_hash']),$_SESSION['owner']))problem('Admin credential changed. Sign in again.');
+  if(!adminAuthCheck($auth,$cfg['admin_hash'],$current)){$db->commit();problem('Current credential incorrect or temporarily locked. After five attempts, wait five minutes.');}
+  query('UPDATE bps_admin_auth SET password_hash=?,changed_at=UTC_TIMESTAMP(),failed_attempts=0,locked_until=NULL WHERE singleton=1',$hash);
+  $db->commit();
+  $_SESSION=[];if(!session_regenerate_id(true))stop(503,'Password saved. Reopen and sign in.');
+  $_SESSION=['csrf'=>bin2hex(random_bytes(24)),'notice'=>'Administrator password updated. Sign in with your new password. The old key no longer works.'];
+  redirect();
+ }
  $id=(int)($_POST['id']??0);
  if($backups&&$op==='backupNow'){
   $row=query('SELECT c.shop,c.business_id,b.database_key FROM cloud_shops c JOIN businesses b ON b.id=c.business_id WHERE c.shop=?',$id)->fetch();
@@ -193,13 +215,16 @@ unset($_SESSION['notice'],$_SESSION['code']);
 <main><header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><small>PRIVATE BETA</small></header>
 <?php if($notice):?><aside><?=e($notice)?><?php if($key&&isset($_SESSION['owner'])):?><input readonly value="<?=e($key)?>"><?php endif?></aside><?php endif?>
 <?php if(!isset($_SESSION['owner'])):?>
-<section class="login"><h1>Owner sign in</h1><small>Session check 2</small><?php form('login')?><label>Administrator key<input type="password" name="key" autocomplete="current-password" required></label><button>Sign in</button></form></section>
+<section class="login"><h1>Owner sign in</h1><small>Session check 2</small><?php form('login')?><label><?=$auth['password_hash']?'Administrator password':'Administrator key'?><input type="password" name="key" autocomplete="current-password" required maxlength="1024"></label><button>Sign in</button></form></section>
 <?php else:
 $shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.founder_end FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN pilot_archive ar ON ar.shop=s.id WHERE ar.shop IS NULL ORDER BY s.name')->fetchAll();
 $count=query('SELECT COUNT(*) FROM pilot_devices d LEFT JOIN pilot_archive ar ON ar.shop=d.shop WHERE ar.shop IS NULL AND d.revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
 ?>
 <?php if(isset($_SESSION['cloud_secret'])):?><aside>Copy this private staff token now. Active workstations renew automatically. Inactive tokens expire within 30 days.<input readonly value="<?=e($_SESSION['cloud_secret'])?>"></aside><?php unset($_SESSION['cloud_secret']);endif?>
-<header><h1>Shop licenses</h1><a class="billing-nav" href="./?billing=1">Billing &amp; invoices</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
+<header><h1>Shop licenses</h1><a href="#admin-password">Administrator password</a><a class="billing-nav" href="./?billing=1">Billing &amp; invoices</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
+<section id="admin-password"><details><summary><?= $auth['password_hash']?'Change administrator password':'Set an administrator password' ?></summary>
+<p>Choose a unique passphrase of 15–72 bytes. Setting it replaces the old administrator key and signs out all existing owner sessions. Keep a private recovery backup.</p>
+<?php form('change_password')?><label>Current administrator key or password<input name="current_password" type="password" autocomplete="current-password" required maxlength="1024"></label><label>New password<input name="new_password" type="password" autocomplete="new-password" required minlength="15" maxlength="72"></label><label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" required minlength="15" maxlength="72"></label><button>Save password and sign out</button></form></details></section>
 <p><?=count($shops)?> shops &nbsp; / &nbsp; <?=count(array_filter($shops,'active'))?> active licenses &nbsp; / &nbsp; <?=e($count)?> registered computers</p>
 <p><?= (int)query('SELECT (SELECT COUNT(*) FROM pilot_plans WHERE founder_number IS NOT NULL)+(SELECT COUNT(*) FROM pilot_archive WHERE founder_number IS NOT NULL)')->fetchColumn()?> / 25 founding slots assigned · USD · Payments and renewals are recorded manually.</p>
 <?php $feedback=query("SELECT a.occurred,s.name,a.event FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop LEFT JOIN pilot_archive ar ON ar.shop=s.id WHERE ar.shop IS NULL AND a.event LIKE 'Feedback #%' ORDER BY a.id DESC LIMIT 50")->fetchAll();?>

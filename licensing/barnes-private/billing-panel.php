@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/billing.php';
 require_once __DIR__.'/billing-stripe.php';
+require_once __DIR__.'/billing-extra.php';
 
 function billingRedirect(string $notice,int $invoice=0,int $schedule=0): never {
     $_SESSION['billing_notice']=$notice;
@@ -18,11 +19,19 @@ function billingPost(string $field): string {
     return trim($v);
 }
 try {
-    foreach(['bps_billing_profiles','bps_billing_invoices','bps_billing_events','bps_billing_custom_rates'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 1');
+    foreach(['bps_billing_profiles','bps_billing_invoices','bps_billing_events','bps_billing_custom_rates','bps_billing_notices'] as $table)query('SELECT 1 FROM '.$table.' LIMIT 1');
     query('SELECT invoice_kind,description,adhoc_request,subscription_period_start FROM bps_billing_invoices LIMIT 1');
 } catch(Throwable $err) {
     http_response_code(503);
-    exit('Billing is not installed yet. Import billing.sql, billing-custom.sql and billing-adhoc.sql into the management database and verify table permissions. Shop licensing is unchanged.');
+    exit('Billing is not installed yet. Import billing.sql, billing-custom.sql, billing-adhoc.sql and billing-admin-enhancements.sql into the management database and verify table permissions. Shop licensing is unchanged.');
+}
+if($_SERVER['REQUEST_METHOD']==='GET'&&isset($_GET['pdf'])){
+    $pdfId=filter_var($_GET['pdf'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    $invoice=$pdfId?query('SELECT * FROM bps_billing_invoices WHERE id=?',$pdfId)->fetch():false;
+    if(!$invoice)stop(404,'Invoice unavailable.');
+    $pdf=billingInvoicePdf($invoice);
+    header('Content-Type: application/pdf');header('Content-Disposition: attachment; filename="'.billingNumber($invoice).'.pdf"');
+    echo $pdf;exit;
 }
 $mailConfig=billingMailConfig();
 $isTest=isset($mailConfig['test_recipient']);
@@ -79,6 +88,20 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
                 catch(Throwable $err){if($db->inTransaction())$db->rollBack();error_log('BPS billing generation failed for shop '.$shopId);$errors[]='Shop #'.$shopId.': generation failed.';}
             }
             billingRedirect($created.' draft invoice(s) created. Nothing emailed. '.implode(' ',$errors),$op==='generate'&&$created?$invoice:0,$op==='generate'&&!$created?$id:0);
+        }
+        if($op==='resend'){
+            if(billingPost('approve')!=='yes'||!$mailConfig)throw new DomainException('Review and approve the resend.');
+            $msg=billingSendNotice($id,'resend',billingPost('request'),$mailConfig,$stripeConfig,$today);
+            billingRedirect($msg,$id);
+        }
+        if($op==='test_receipt'){
+            if(!$isTest||!$mailConfig||billingPost('approve')!=='yes')throw new DomainException('Test recipient and approval required.');
+            $i=query('SELECT * FROM bps_billing_invoices WHERE id=?',$id)->fetch();
+            $r=stripeBillingRow($id,'test');
+            if(!$i||!$r||!$r['paid_at']||$r['issue'])throw new DomainException('No confirmed sandbox payment.');
+            $i['paid_at']=$r['paid_at'];
+            [$ok,$issue]=billingMailSubmit($i,$mailConfig,null,'receipt');
+            billingRedirect($ok?'Test payment confirmation accepted. Actual invoice unchanged.':$issue,$id);
         }
         if($op==='stripe_create'){
             if(!$stripeReady||!$stripeCreds)throw new DomainException('Configure Stripe privately before generating a payment link.');
@@ -177,15 +200,16 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
         throw new DomainException('Unknown billing action.');
     }catch(DomainException $err){
         if($db->inTransaction())$db->rollBack();
-        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create'],true)?$id:0,($op??'')==='profile'?$id:0);
+        billingRedirect($err->getMessage(),in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt'],true)?$id:0,($op??'')==='profile'?$id:0);
     }catch(Throwable $err){
         if($db->inTransaction())$db->rollBack();
         error_log('BPS billing operation failed at '.basename($err->getFile()).':'.$err->getLine());
-        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create'],true)?$id:0,($op??'')==='profile'?$id:0);
+        billingRedirect('Billing action failed. Review the invoice and server log before retrying.',in_array($op??'',['edit','send','paid','void','review','stripe_create','resend','test_receipt'],true)?$id:0,($op??'')==='profile'?$id:0);
     }
 }
 $notice=$_SESSION['billing_notice']??'';unset($_SESSION['billing_notice']);
-$profiles=query('SELECT s.id,s.name,p.package_name,p.cycle,p.founder_number,p.founder_end,b.email,b.next_date,b.anchor_day,b.terms_days,b.enabled,c.cycle AS custom_cycle,c.amount_cents AS custom_amount FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN bps_billing_profiles b ON b.shop=s.id LEFT JOIN bps_billing_custom_rates c ON c.shop=s.id LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL ORDER BY s.name')->fetchAll();
+$profiles=query('SELECT s.id,s.name,s.enabled AS license_enabled,s.expires,p.package_name,p.cycle,p.founder_number,p.founder_end,b.email,b.next_date,b.anchor_day,b.terms_days,b.enabled,c.cycle AS custom_cycle,c.amount_cents AS custom_amount FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN bps_billing_profiles b ON b.shop=s.id LEFT JOIN bps_billing_custom_rates c ON c.shop=s.id LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL ORDER BY s.name')->fetchAll();
+[$mrr,$mrrCount,$mrrExcluded]=billingMrr($profiles,$packages,$today);
 $totals=query("SELECT COUNT(*) AS total,COALESCE(SUM(IF(status='draft',amount_cents,0)),0) AS drafts,COALESCE(SUM(IF(status IN ('sending','sent','uncertain'),amount_cents,0)),0) AS outstanding,COALESCE(SUM(IF(status='sent' AND due_date<?,amount_cents,0)),0) AS overdue,COALESCE(SUM(IF(status='paid',amount_cents,0)),0) AS paid FROM bps_billing_invoices",$today)->fetch();
 $status=is_string($_GET['status']??null)?$_GET['status']:'all';
 $allowed=['all','draft','sending','sent','uncertain','paid','void','overdue'];if(!in_array($status,$allowed,true))$status='all';
@@ -204,9 +228,9 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <?php if(!$stripeCreds):?><aside>Automatic Stripe links are disabled. <?=e($stripeIssue??'Check the private Stripe configuration.')?> Manual payment links remain available.</aside><?php else:?><aside>Stripe <?=e(strtoupper($stripeMode))?> mode. <?= $stripeMode==='test'?'Test links cannot be sent as actual invoices or mark them paid.':'Live links accept a one-time payment; email approval remains separate.'?></aside><?php endif?>
 <?php if(!$mailConfig):?><aside>Invoice email is disabled until the private billing mail configuration is enabled. You can still prepare invoices.</aside><?php elseif($isTest):?><aside>Test mode: emails go only to <?=e($mailConfig['test_recipient'])?>; invoices remain drafts.</aside><?php endif?>
 <?php if($mailConfig): $mailIssue=billingMailIssue($mailConfig);?><aside role="status"><?php if($mailIssue):?><?=e($mailIssue)?> Drafts and Stripe links remain available.<?php else:?>Email transport: <?=billingMailTransport($mailConfig)==='smtp'?'Authenticated SMTP (test delivery to verify)':'PHP mail'?>.<?php endif?></aside><?php endif?>
-<div class="shop-metrics billing-metrics"><?php foreach(['drafts'=>'Drafts','outstanding'=>'Outstanding / review','overdue'=>'Overdue','paid'=>'Recorded payments'] as $k=>$label):?><div><small><?=e($label)?></small><strong><?=billingMoney((int)$totals[$k])?></strong></div><?php endforeach?></div>
+<div class="shop-metrics billing-metrics"><div><small>Estimated monthly recurring revenue</small><strong><?=billingMoney($mrr)?></strong><small><?=$mrrCount?> active scheduled shops<?= $mrrExcluded?' · '.$mrrExcluded.' invalid schedule(s) excluded':''?></small></div><?php foreach(['drafts'=>'Drafts','outstanding'=>'Outstanding / review','overdue'=>'Overdue','paid'=>'Recorded payments'] as $k=>$label):?><div><small><?=e($label)?></small><strong><?=billingMoney((int)$totals[$k])?></strong></div><?php endforeach?></div>
 <?php if($detail): $i=$detail;$iid=(int)$i['id'];$liveStripe=$stripeReady?stripeBillingRow($iid,'live'):null;$testStripe=$stripeReady?stripeBillingRow($iid,'test'):null;?>
-<section id="invoice"><header><h2><?=e(billingNumber($i))?></h2><b><?=e(ucfirst($i['status']))?></b><a href="./?billing=1#ledger">Close invoice</a></header>
+<section id="invoice"><header><h2><?=e(billingNumber($i))?></h2><b><?=e(ucfirst($i['status']))?></b><a href="./?billing=1&amp;pdf=<?=$iid?>">Download PDF</a><a href="./?billing=1#ledger">Close invoice</a></header>
 <p><?=e($i['shop_name'])?> · <?php if(billingIsAdhoc($i)):?>One-time charge · <?=e($i['description'])?><?php else:?><?=e(ucfirst($i['package_name']))?> · <?=e($i['cycle'])?> · <?=e($i['period_start'])?> through <?=e($i['period_end'])?><?php endif?></p>
 <h2><?=billingMoney((int)$i['amount_cents'])?> USD</h2><p>Due <?=e($i['due_date'])?> · Recipient <?=e($i['email'])?></p>
 <?php if($i['status']==='draft'): ?>
@@ -223,14 +247,19 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 if($i['status']==='draft'&&$stripeCreds&&!($current['link_id']??null)&&($stripeMode==='test'||$i['payment_url']==='')):
 billingForm('stripe_create',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Create a <?=e($stripeMode)?> one-time Stripe link for <?=billingMoney((int)$i['amount_cents'])?></label><button><?= $stripeMode==='test'?'Generate test payment link':'Generate Stripe payment link'?></button></form><?php endif?>
 <?php endif?>
+<?php if($isTest&&$testStripe&&$testStripe['paid_at']&&!$testStripe['issue']):billingForm('test_receipt',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Send test payment confirmation only to the configured test recipient</label><button>Send test payment confirmation</button></form><?php endif?>
+<?php if($mailConfig&&billingNoticeLive($mailConfig,$stripeConfig)&&$i['status']==='sent'):billingForm('resend',$iid)?><input type="hidden" name="request" value="<?=e(bin2hex(random_bytes(32)))?>"><label><input required type="checkbox" name="approve" value="yes"> I reviewed the recipient, invoice and prior delivery status</label><button>Resend invoice</button></form><?php endif?>
 <h3>Email preview</h3><?php $preview=$i;if($isTest&&$testStripe&&$testStripe['link_url'])$preview['payment_url']=$testStripe['link_url'];[$subject,$body]=billingMessage($preview);?><p><strong>Subject:</strong> <?=e($subject)?></p><pre class="billing-preview"><?=e($body)?></pre>
 <?php if($i['status']==='draft'&&$mailConfig&&billingUrl($preview['payment_url'])):billingForm('send',$iid)?><label><input required type="checkbox" name="approve" value="yes"> I verified recipient, payment link, amount and invoice details.</label><button><?=$isTest?'Send test email':'Approve &amp; send invoice'?></button></form><?php endif?>
 <?php if($liveStripe&&in_array($i['status'],['draft','sent','uncertain'],true)):?><p>Stripe-managed invoice: successful payments update BPS automatically. Manual payment or void will first deactivate the Stripe link and verify that no Checkout Sessions are payable or completed.</p><?php endif?>
 <?php if(in_array($i['status'],['draft','sent','uncertain'],true)):?><details><summary>Record payment or void invoice</summary><?php billingForm('paid',$iid)?><label>Payment reference<input required name="reference" maxlength="160" placeholder="Stripe payment ID or other payment reference"></label><label><input required type="checkbox" name="approve" value="yes"> Full payment received</label><button>Mark paid</button></form><hr><?php billingForm('void',$iid)?><label><input required type="checkbox" name="approve" value="yes"> Void this unpaid invoice; retain its history</label><button class="quiet">Void invoice</button></form></details><?php endif?>
 <?php if($i['status']==='sending'):billingForm('review',$iid)?><label><input required type="checkbox" name="approve" value="yes"> I checked the mail transport; mark for manual review (after 15 minutes)</label><button class="quiet">Mark uncertain</button></form><?php endif?>
 <?php if($i['status']==='paid'):?><p>Payment recorded <?=e($i['paid_at'])?> UTC · <?=e($i['payment_reference'])?></p><?php endif?>
+<details><summary>Notice delivery history</summary><?php foreach(query('SELECT kind,status,attempted_at FROM bps_billing_notices WHERE invoice=? ORDER BY id DESC',$iid)->fetchAll() as $n):?><p><?=e($n['kind'])?> · <?=e($n['status'])?> · <?=e($n['attempted_at'])?> UTC</p><?php endforeach?></details>
 <details><summary>Invoice activity</summary><?php foreach(query('SELECT event,occurred FROM bps_billing_events WHERE invoice=? ORDER BY id DESC',$iid)->fetchAll() as $event):?><p><?=e($event['occurred'])?> UTC · <?=e(str_replace('_',' ',$event['event']))?></p><?php endforeach?></details>
 </section><?php endif?>
+<section><h2>Automatic billing notices</h2>
+<?php if($mailConfig&&billingNoticeLive($mailConfig,$stripeConfig)&&billingAutomationSince($mailConfig,$today)):?><p>Enabled in private configuration since <?=e(billingAutomationSince($mailConfig,$today))?>. Requires the scheduled billing-notices job on AOD. One payment confirmation per paid invoice and one reminder after seven days overdue. Uncertain emails are never retried automatically.</p><?php else:?><p>Disabled or in test mode. No automatic customer emails. After successful live testing, configure the private notice settings and schedule the AOD job.</p><?php endif?></section>
 <section id="adhoc"><h2>New ad hoc invoice</h2><p>Bill a shop for a one-time enhancement, setup, training or other agreed charge. Review the draft before sending.</p>
 <?php billingForm('adhoc')?><input type="hidden" name="request" value="<?=e(bin2hex(random_bytes(32)))?>">
 <label>Pro shop<select name="shop_id" required><option value="">Select a shop</option><?php foreach($profiles as $s):?><option value="<?=(int)$s['id']?>"><?=e($s['name'])?></option><?php endforeach?></select></label>

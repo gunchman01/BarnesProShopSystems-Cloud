@@ -6,6 +6,9 @@
 return [
     'enabled'=>false,
     'transport'=>'smtp',
+    // Opt in only once Stripe and email are live, and install the CLI cron.
+    'automatic_notices'=>false,
+    'notices_since'=>'', // UTC YYYY-MM-DD, no historical backfill before this date
     'from'=>'replace-with-your-authorized-sender@example.com',
     'test_recipient'=>'replace-with-your-verified-test-email@example.com',
 ];

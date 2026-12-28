@@ -121,8 +121,16 @@ function billingMailConfig(): ?array {
     if(isset($m['test_recipient'])&&(!is_string($m['test_recipient'])||!billingEmail($m['test_recipient'])))return null;
     return $m;
 }
-function billingDeliver(array $i,array $config,callable $transport): bool {
+function billingNoticeMessage(array $i,string $kind): array {
+    if($kind==='receipt'){
+        return ['BPS payment confirmation '.billingNumber($i),"Barnes Pro Shop Systems (BPS)\nPayment received\nInvoice: ".billingNumber($i)."\nBill to: ".$i['shop_name']."\nAmount paid (USD): ".billingMoney((int)$i['amount_cents'])."\nPayment received: ".($i['paid_at']??'')." UTC\n\nThank you for your payment and for choosing BPS."];
+    }
     [$subject,$body]=billingMessage($i);
+    if($kind==='reminder')return ['BPS overdue invoice reminder '.billingNumber($i),"This invoice is past its due date. If you have already paid, please contact us.\n\n".$body];
+    return [$subject,$body];
+}
+function billingDeliver(array $i,array $config,callable $transport,string $kind='invoice'): bool {
+    [$subject,$body]=billingNoticeMessage($i,$kind);
     $to=$i['email'];
     if(isset($config['test_recipient'])){
         $to=$config['test_recipient'];
@@ -183,7 +191,7 @@ function billingSmtpDeliver(string $to,string $subject,string $body,array $heade
     return $mail->send();
 }
 // Fixed diagnostic labels only; raw server messages may contain private data.
-function billingMailSubmit(array $i,array $config,?callable $transport=null): array {
+function billingMailSubmit(array $i,array $config,?callable $transport=null,string $kind='invoice'): array {
     $mode=billingMailTransport($config);$label=$mode==='smtp'?'SMTP':'PHP mail';
     if($transport===null){
         if($issue=billingMailIssue($config))return [false,$issue.' No email attempted.'];
@@ -199,7 +207,7 @@ function billingMailSubmit(array $i,array $config,?callable $transport=null): ar
         return true;
     },E_WARNING|E_NOTICE);
     try{
-        $ok=billingDeliver($i,$config,$transport);
+        $ok=billingDeliver($i,$config,$transport,$kind);
         if($ok)return [true,''];
         return [false,$warning?$label.' reported a transport warning and did not confirm acceptance. Check the AOD mail logs and sender authorization.':$label.' returned false: the mail transport did not confirm acceptance. Check your sender authorization and mail service.'];
     }catch(BillingSmtpSetupException $err){
