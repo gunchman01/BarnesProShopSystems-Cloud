@@ -1,0 +1,22 @@
+.support-main{max-width:1250px;padding:26px clamp(16px,4vw,48px)}
+.support-main nav{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.support-heading{margin:24px 0 14px}
+.support-heading h1{margin:0;font-size:32px;line-height:1.2}
+.support-heading p{margin:5px 0}
+.support-action{background:#65ead0;color:#09202e!important;font-weight:650;border-radius:8px;padding:10px 14px;text-decoration:none}
+.support-main textarea{display:block;width:100%;margin-top:6px;background:#091629;color:#edf4ff;border:1px solid #425d7b;padding:10px;border-radius:8px;font:inherit;resize:vertical}
+.support-form label:has(textarea),.support-wide{flex-basis:100%}
+.support-tags{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0}
+.support-tags span{border:1px solid #425d7b;padding:4px 10px;border-radius:18px;font-size:13px}
+.support-tags .support-status{color:#a3efe1;border-color:#3a776f;background:#183c43}
+.support-conversation{margin:20px 0}
+.support-message{display:block;margin:12px 0;padding:14px;background:#0d1e33;border:1px solid #324a67;border-radius:10px}
+.support-message header{gap:8px}
+.support-body{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}
+.support-internal{background:#392d1c;border-color:#876c3b}
+.support-internal strong,.support-attention{color:#ffce83}
+.support-event{background:transparent;padding:8px 12px;color:#b9cbe1;font-size:14px}
+.support-event .support-body{margin-top:2px}
+.support-main .billing-table td{overflow-wrap:anywhere}
+.support-main h2{overflow-wrap:anywhere}
+@media(max-width:600px){.support-main nav{width:100%}.support-heading h1{font-size:26px}.support-main section{padding:16px}}

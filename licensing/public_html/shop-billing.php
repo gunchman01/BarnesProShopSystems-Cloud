@@ -32,6 +32,10 @@ if(($_SESSION['until']??0)<=$now)unset($_SESSION['billing_email'],$_SESSION['unt
 $email=is_string($_SESSION['billing_email']??null)?$_SESSION['billing_email']:'';
 $shops=$email!==''?billingPortalShops($email):[];
 if(!$shops){unset($_SESSION['billing_email'],$_SESSION['until']);$email='';}
+if(isset($_GET['support'])){
+    if($email===''){shopBillingRedirect('Sign in to access your support requests.');}
+    $supportAdmin=false;$supportEmail=$email;$supportShops=$shops;require dirname(__DIR__).'/barnes-private/support-panel.php';exit;
+}
 if($_SERVER['REQUEST_METHOD']==='POST'){
     if(!hash_equals($_SESSION['csrf'],shopBillingInput('csrf')))stop(403,'Reopen the billing portal and try again.');
     $action=shopBillingInput('action');
@@ -128,7 +132,7 @@ if($shops){
 ?>
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Shop billing</title><link rel="icon" type="image/png" href="/bps-logo.png?v=bps1"><link rel="stylesheet" href="portal.css"></head><body><main>
 <header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><?php if($email!==''):shopBillingForm('logout')?><button class="quiet">Sign out</button></form><?php endif?></header>
-<h1>Shop billing</h1>
+<header><h1>Shop billing</h1><?php if($shop):?><a href="shop-billing.php?support=1&amp;shop=<?=$shopId?>">Support center</a><?php endif?></header>
 <?php if($notice):?><aside role="status"><?=h($notice)?></aside><?php endif?>
 <?php if($token!==''):?>
 <section class="login"><h2>Confirm sign in</h2><p>Continue to use your one-time email link. It expires after 15 minutes.</p><?php shopBillingForm('consume')?><input type="hidden" name="token" value="<?=h($token)?>"><button>Continue to billing</button></form><a href="shop-billing.php">Request a different link</a></section>

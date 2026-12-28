@@ -8,7 +8,7 @@ $c=$d['counts'];$r=$d['revenue'];$l=$d['ledger'];$u=$d['upgrades'];$active=$c['a
 ?>
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS • Business overview</title><link rel="icon" type="image/png" href="/bps-logo.png?v=bps1"><link rel="stylesheet" href="portal.css"><link rel="stylesheet" href="owner-overview.css?v=1"></head><body>
 <main class="owner-overview">
-<header class="overview-top"><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><nav aria-label="Owner administration"><a aria-current="page" href="./?overview=1">Overview</a><a href="./">Shop licenses</a><a href="./?billing=1">Billing &amp; invoices</a></nav><?php form('logout')?><button class="quiet">Sign out</button></form></header>
+<header class="overview-top"><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><nav aria-label="Owner administration"><a aria-current="page" href="./?overview=1">Overview</a><a href="./">Shop licenses</a><a href="./?billing=1">Billing &amp; invoices</a><a href="./?support=1">Support center</a></nav><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <header class="overview-heading"><div><h1>Business overview</h1><p>Owner dashboard · <?=e(gmdate('F j, Y'))?> UTC</p></div><a class="overview-action" href="./#new-shop">Add pro shop</a></header>
 <div class="overview-metrics">
 <a class="overview-metric" href="./"><small>Active licenses</small><strong><?=number_format($active)?></strong><span><?=$c['trial']?> trial · <?=$d['total']?> total shops</span></a>
@@ -23,6 +23,9 @@ $c=$d['counts'];$r=$d['revenue'];$l=$d['ledger'];$u=$d['upgrades'];$active=$c['a
 <div><small>Registered computers</small><strong><?=number_format((int)$d['devices']['total'])?></strong><span><?=(int)$d['devices']['recent']?> checked in during the last 30 days</span></div>
 <div><small>Pending upgrades</small><strong><?=$u?number_format($u['count']):'Unavailable'?></strong><a href="#upgrades">Review requests</a></div>
 </div>
+<?php if(is_readable(__DIR__.'/support.php')):require_once __DIR__.'/support.php';if(supportReady()):$supportCounts=query("SELECT COUNT(*) AS unresolved,COALESCE(SUM(last_public_actor='shop' AND status IN ('open','in_progress')),0) AS needs_reply,COALESCE(SUM(category='enhancement'),0) AS enhancements FROM bps_support_tickets WHERE status IN ('open','in_progress','waiting_customer')")->fetch();?>
+<section><header><h2>Support center</h2><a href="./?support=1">Open ticket queue</a></header><div class="overview-ledger"><div><small>Unresolved tickets</small><strong><?=(int)$supportCounts['unresolved']?></strong></div><div><small>Awaiting BPS response</small><strong><?=(int)$supportCounts['needs_reply']?></strong></div><div><small>Open enhancements</small><strong><?=(int)$supportCounts['enhancements']?></strong></div></div></section>
+<?php endif;endif?>
 <div class="overview-panels">
 <section id="renewals"><header><h2>License renewals</h2><a href="./">Shop licenses</a></header><p class="overview-sub">Expired or expiring within 30 days · <?=$d['renewal_count']?> total</p>
 <?php if(!$d['renewals']):?><p class="overview-empty">No licenses currently due for renewal.</p><?php else:?><div class="billing-table"><table><thead><tr><th>Pro shop</th><th>Last valid day</th><th>Status</th></tr></thead><tbody>

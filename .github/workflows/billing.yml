@@ -32,16 +32,20 @@ jobs:
           php -l licensing/barnes-private/owner-overview-data.php
           php -l licensing/barnes-private/owner-overview.php
           php -l tests/owner-overview-test.php
+          php -l licensing/barnes-private/support.php
+          php -l licensing/barnes-private/support-panel.php
+          php -l tests/support-test.php
       - name: Prepare disposable management ledger
         run: |
           test "$GITHUB_ACTIONS" = true && test "$RUNNER_ENVIRONMENT" = github-hosted || exit 2
           sudo systemctl start mysql
           root() { MYSQL_PWD=root mysql -uroot "$@"; }
           root -e "CREATE DATABASE barnesps_management; CREATE USER 'billing_test'@'localhost' IDENTIFIED BY 'billing_test'; GRANT ALL ON barnesps_management.* TO 'billing_test'@'localhost';"
-          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql billing-custom.sql billing-custom.sql billing-adhoc.sql billing-adhoc.sql billing-admin-enhancements.sql billing-admin-enhancements.sql billing-visibility.sql billing-visibility.sql billing-customer-portal.sql billing-customer-portal.sql billing-saved-cards.sql billing-saved-cards.sql; do root < "licensing/$file"; done
+          for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql billing-custom.sql billing-custom.sql billing-adhoc.sql billing-adhoc.sql billing-admin-enhancements.sql billing-admin-enhancements.sql billing-visibility.sql billing-visibility.sql billing-customer-portal.sql billing-customer-portal.sql billing-saved-cards.sql billing-saved-cards.sql support.sql support.sql; do root < "licensing/$file"; done
       - name: Verify billing schedules, ledger and mock emails
         run: |
           php tests/billing-test.php
           php tests/stripe-billing-test.php
           php tests/card-billing-test.php
           php tests/owner-overview-test.php
+          php tests/support-test.php

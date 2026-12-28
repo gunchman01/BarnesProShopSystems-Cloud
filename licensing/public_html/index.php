@@ -61,6 +61,11 @@ if(isset($_GET['xframes_import'])){
  require dirname(__DIR__).'/barnes-private/xframes-import.php';
  exit;
 }
+if(isset($_GET['support'])){
+ if(!isset($_SESSION['owner']))stop(403,'Sign in to BPS administration first.');
+ if($_SERVER['REQUEST_METHOD']==='POST'&&(!$restored||!$sentCookie||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])))stop(403,'Reopen support and sign in again.');
+ $supportAdmin=true;$supportEmail=null;require dirname(__DIR__).'/barnes-private/support-panel.php';exit;
+}
 if(isset($_GET['overview'])){
  if(!isset($_SESSION['owner']))stop(403,'Sign in to BPS administration first.');
  if($_SERVER['REQUEST_METHOD']!=='GET')stop(405,'GET required.');
@@ -227,7 +232,7 @@ $shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.f
 $count=query('SELECT COUNT(*) FROM pilot_devices d LEFT JOIN pilot_archive ar ON ar.shop=d.shop WHERE ar.shop IS NULL AND d.revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
 ?>
 <?php if(isset($_SESSION['cloud_secret'])):?><aside>Copy this private staff token now. Active workstations renew automatically. Inactive tokens expire within 30 days.<input readonly value="<?=e($_SESSION['cloud_secret'])?>"></aside><?php unset($_SESSION['cloud_secret']);endif?>
-<header><h1>Shop licenses</h1><a href="./?overview=1">Business overview</a><a href="#admin-password">Administrator password</a><a class="billing-nav" href="./?billing=1">Billing &amp; invoices</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
+<header><h1>Shop licenses</h1><a href="./?overview=1">Business overview</a><a href="./?support=1">Support center</a><a href="#admin-password">Administrator password</a><a class="billing-nav" href="./?billing=1">Billing &amp; invoices</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <section id="admin-password"><details><summary><?= $auth['password_hash']?'Change administrator password':'Set an administrator password' ?></summary>
 <p>Choose a unique passphrase of 15–72 bytes. Setting it replaces the old administrator key and signs out all existing owner sessions. Keep a private recovery backup.</p>
 <?php form('change_password')?><label>Current administrator key or password<input name="current_password" type="password" autocomplete="current-password" required maxlength="1024"></label><label>New password<input name="new_password" type="password" autocomplete="new-password" required minlength="15" maxlength="72"></label><label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" required minlength="15" maxlength="72"></label><button>Save password and sign out</button></form></details></section>
