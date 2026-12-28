@@ -8,6 +8,8 @@ return [
     'transport'=>'smtp',
     // Opt in only once Stripe and email are live, and install the CLI cron.
     'automatic_notices'=>false,
+    'support_notifications'=>false, // enable after testing the support migration
+    'support_admin_email'=>'replace-with-your-support-inbox@example.com',
     'notices_since'=>'', // UTC YYYY-MM-DD, no historical backfill before this date
     'from'=>'replace-with-your-authorized-sender@example.com',
     'test_recipient'=>'replace-with-your-verified-test-email@example.com',

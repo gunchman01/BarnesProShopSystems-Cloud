@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../licensing/barnes-private/support.php';
+require __DIR__.'/../licensing/barnes-private/support-notifications.php';
 $db=new PDO('mysql:host=127.0.0.1;dbname=barnesps_management;charset=utf8mb4','billing_test','billing_test',[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
 function query(string $sql,...$args):PDOStatement{global $db;$s=$db->prepare($sql);$s->execute($args);return $s;}
 function check(bool $ok,string $label):void{if(!$ok)throw new RuntimeException('FAIL: '.$label);echo "PASS: $label\n";}
@@ -60,6 +61,25 @@ check(supportRead($id2,$eb,$b)!==null,'Admin can log customer request');
 check((int)query('SELECT COUNT(*) FROM bps_billing_invoices')->fetchColumn()===$before,'Tickets never generate invoices');
 supportReply($id2,$b,null,'Private staff only',supportTestKey(),true);
 supportReply($id2,$b,$eb,'<script>alert(1)</script>',supportTestKey());
+check(supportScreenshotReady(),'Screenshot migration and GD installed');
+$png=imagecreatetruecolor(10,10);ob_start();imagepng($png);$raw=ob_get_clean();imagedestroy($png);
+$image=supportImage($raw);
+check(getimagesizefromstring($image)[2]===IMAGETYPE_JPEG,'PNG reencoded as private JPEG');
+rejects(fn()=>supportImage('<svg />'),'Reject non-raster content');
+rejects(fn()=>supportImage(str_repeat('x',3145729)),'Reject oversized content');
+$imageKey=supportTestKey();supportReply($id2,$b,$eb,'Screenshot attached',$imageKey,false,$image);
+supportReply($id2,$b,$eb,'Screenshot attached',$imageKey,false,$image);
+$mid=(int)query('SELECT id FROM bps_support_messages WHERE request_key=?',$imageKey)->fetchColumn();
+check(supportAttachment($mid,$id2,$eb,$b)===$image&&supportAttachment($mid,$id2,null,null)===$image,'Shop and admin can download screenshot');
+check(supportAttachment($mid,$id2,$ea,$a)===null&&supportAttachment($mid,$id,$eb,$b)===null,'Cross-shop and cross-ticket screenshot reads denied');
+rejects(fn()=>supportReply($id2,$b,$eb,'Screenshot attached',$imageKey,false,$image.'x'),'Changed screenshot on replay rejected');
+$cfg=['enabled'=>true,'from'=>'sender@example.com','support_notifications'=>true,'support_admin_email'=>'admin@example.com','test_recipient'=>'test@example.com'];
+$sent=[];$transport=function($to,$subject,$body,$headers)use(&$sent){$sent[]=[$to,$subject,$body];return true;};
+check(supportNotify($imageKey,$cfg,$transport)===' Notification submitted.'&&supportNotify($imageKey,$cfg,$transport)===''&&count($sent)===1,'Support notification sent once after commit');
+check($sent[0][0]==='test@example.com'&&str_starts_with($sent[0][1],'[TEST]')&&!str_contains($sent[0][2],'Screenshot attached'),'Test notification has no private message or original recipient');
+$adminKey=supportTestKey();supportReply($id2,$b,null,'Public response',$adminKey);
+check(supportNotify($adminKey,$cfg,$transport)===' Notification submitted.'&&str_contains($sent[1][2],'shop-billing.php'),'Public admin reply notifies approved shop');
+check(supportNotify($noteKey,$cfg,$transport)===''&&count($sent)===2,'Internal note never notifies');
 function shopBillingForm(string $op):void{echo '<form method="post">';}
 function stop(int $status,string $text):never{throw new RuntimeException($text);}
 $_SESSION=['billing_email'=>$eb,'csrf'=>supportTestKey()];

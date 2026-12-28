@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
-// All writes occur through authenticated owner/shop controllers. No emails, billing or license mutations.
+require_once __DIR__.'/support-media.php';
+// All writes occur through authenticated owner/shop controllers. No billing or license mutations.
 function supportReady(): bool {
     try{query('SELECT id FROM bps_support_tickets LIMIT 1');query('SELECT id FROM bps_support_messages LIMIT 1');return true;}
     catch(PDOException $err){return false;}
@@ -32,7 +33,7 @@ function supportShop(int $shop,?string $email,bool $lock=false): array {
     }
     return $s;
 }
-function supportCreate(int $shop,?string $email,string $category,string $subject,string $body,string $key): int {
+function supportCreate(int $shop,?string $email,string $category,string $subject,string $body,string $key,?string $image=null): int {
     global $db;
     $subject=supportText($subject,160,true);$body=supportText($body,8000);supportKey($key);
     if(!isset(supportCategories()[$category]))throw new DomainException('Choose a support category.');
@@ -44,12 +45,14 @@ function supportCreate(int $shop,?string $email,string $category,string $subject
         if($existing){
             $first=query('SELECT body FROM bps_support_messages WHERE ticket=? AND request_key=?',$existing['id'],$key)->fetchColumn();
             if((int)$existing['shop']!==$shop||$existing['created_by']!==$actor||$existing['creator_email']!==$email||$existing['category']!==$category||$existing['subject']!==$subject||$first!==$body)throw new DomainException('This request has already been used. Refresh the form.');
+            supportAttachmentReplay((int)query('SELECT id FROM bps_support_messages WHERE request_key=?',$key)->fetchColumn(),$image);
             $db->commit();return (int)$existing['id'];
         }
         if($email!==null&&(int)query("SELECT COUNT(*) FROM bps_support_tickets WHERE shop=? AND created_by='shop' AND created_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 HOUR)",$shop)->fetchColumn()>=10)throw new DomainException('Too many new requests. Please add to an existing ticket or try again later.');
         query('INSERT INTO bps_support_tickets(shop,shop_name,subject,category,created_by,creator_email,request_key,created_at,updated_at,last_public_actor) VALUES(?,?,?,?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP(),?)',$shop,$s['name'],$subject,$category,$actor,$email,$key,$actor);
         $id=(int)$db->lastInsertId();
         query("INSERT INTO bps_support_messages(ticket,actor,kind,body,request_key,created_at) VALUES(?,?,'public',?,?,UTC_TIMESTAMP())",$id,$actor,$body,$key);
+        supportAttach((int)$db->lastInsertId(),$image);
         $db->commit();return $id;
     }catch(Throwable $err){if($db->inTransaction())$db->rollBack();throw $err;}
 }
@@ -63,24 +66,27 @@ function supportMessages(int $id,?string $email,?int $shop=null,int $page=1): ar
     if($email===null)return query('SELECT m.* FROM bps_support_messages m WHERE m.ticket=? ORDER BY m.id DESC LIMIT 50 OFFSET '.$offset,$id)->fetchAll();
     return query("SELECT m.id,m.actor,m.kind,m.body,m.created_at FROM bps_support_messages m JOIN bps_support_tickets t ON t.id=m.ticket JOIN pilot_shops s ON s.id=t.shop JOIN bps_billing_portal_access g ON g.shop=s.id AND g.enabled=1 JOIN bps_billing_profiles p ON p.shop=s.id AND LOWER(p.email)=g.email LEFT JOIN pilot_archive a ON a.shop=s.id WHERE t.id=? AND t.shop=? AND g.email=? AND a.shop IS NULL AND m.kind<>'internal' ORDER BY m.id DESC LIMIT 50 OFFSET ".$offset,$id,$shop??0,strtolower(trim($email)))->fetchAll();
 }
-function supportReply(int $id,int $shop,?string $email,string $body,string $key,bool $internal=false): void {
+function supportReply(int $id,int $shop,?string $email,string $body,string $key,bool $internal=false,?string $image=null): void {
     global $db;
     $body=supportText($body,8000);supportKey($key);$actor=$email===null?'admin':'shop';
     if($internal&&$actor!=='admin')throw new DomainException('Internal notes are administrator only.');
+    if($internal&&$image!==null)throw new DomainException('Screenshots are allowed only in public messages.');
     $kind=$internal?'internal':'public';
     $db->beginTransaction();
     try{
         if($email!==null)supportShop($shop,$email,true);
         $t=query('SELECT * FROM bps_support_tickets WHERE id=? FOR UPDATE',$id)->fetch();
         if(!$t||($email!==null&&(int)$t['shop']!==$shop))throw new DomainException('Ticket unavailable.');
-        $prior=query('SELECT ticket,actor,kind,body FROM bps_support_messages WHERE request_key=? FOR UPDATE',$key)->fetch();
+        $prior=query('SELECT id,ticket,actor,kind,body FROM bps_support_messages WHERE request_key=? FOR UPDATE',$key)->fetch();
         if($prior){
             if((int)$prior['ticket']!==$id||$prior['actor']!==$actor||$prior['kind']!==$kind||$prior['body']!==$body)throw new DomainException('This request has already been used. Refresh the form.');
+            supportAttachmentReplay((int)$prior['id'],$image);
             $db->commit();return;
         }
         if($t['status']==='closed'&&!$internal)throw new DomainException('This ticket is closed. Open a new request or contact BPS.');
         if($email!==null&&(int)query("SELECT COUNT(*) FROM bps_support_messages m JOIN bps_support_tickets t ON t.id=m.ticket WHERE t.shop=? AND m.actor='shop' AND m.created_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 HOUR)",$shop)->fetchColumn()>=40)throw new DomainException('Too many replies. Please try again later.');
         query('INSERT INTO bps_support_messages(ticket,actor,kind,body,request_key,created_at) VALUES(?,?,?,?,?,UTC_TIMESTAMP())',$id,$actor,$kind,$body,$key);
+        supportAttach((int)$db->lastInsertId(),$image);
         if($internal)query('UPDATE bps_support_tickets SET updated_at=UTC_TIMESTAMP() WHERE id=?',$id);
         else{
             $status=$actor==='shop'&&in_array($t['status'],['waiting_customer','resolved'],true)?'open':$t['status'];
