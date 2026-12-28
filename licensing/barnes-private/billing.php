@@ -132,29 +132,80 @@ function billingDeliver(array $i,array $config,callable $transport): bool {
     return $transport($to,$subject,$body,['From'=>$config['from'],'Reply-To'=>$config['from'],'Content-Type'=>'text/plain; charset=UTF-8']);
 }
 
-// Keep the existing mail configuration and mockable delivery contract. Only
-// return fixed diagnostic labels: server messages may contain private data.
-function billingMailAvailable(): bool {return is_callable('mail');}
+// Both transports use the same invoice renderer, test-recipient override
+// and approval flow. SMTP uses the private factory already used in Marketing.
+function billingMailTransport(array $config): string {
+    return is_string($config['transport']??'mail')?($config['transport']??'mail'):'invalid';
+}
+function billingMailIssue(array $config,?string $factoryFile=null): ?string {
+    $mode=billingMailTransport($config);
+    if($mode==='mail')return is_callable('mail')?null:'PHP mail() is unavailable or disabled on this admin site. Set billing-mail.php transport to smtp and install the private SMTP factory.';
+    if($mode!=='smtp')return 'Set billing-mail.php transport to smtp or mail.';
+    $file=$factoryFile??__DIR__.'/signup-smtp.php';
+    if(!is_file($file)||!is_readable($file))return 'SMTP selected, but signup-smtp.php is missing or unreadable in the admin site’s barnes-private folder. Copy the existing private factory and its dependencies from the API site.';
+    return null;
+}
+final class BillingSmtpSetupException extends RuntimeException {}
+function billingSmtpFactory(): object {
+    $base=ob_get_level();ob_start();
+    try{
+        require_once __DIR__.'/signup-smtp.php';
+        if(!is_callable('signupMailer'))throw new RuntimeException();
+        $mail=signupMailer();
+        if(!is_object($mail))throw new RuntimeException();
+        return $mail;
+    }catch(Throwable $err){
+        // Never include private file contents, SMTP configuration or raw errors.
+        throw new BillingSmtpSetupException('SMTP factory could not initialize. Check signup-smtp.php, its PHPMailer dependencies and private configuration. No message submitted.');
+    }finally{while(ob_get_level()>$base)ob_end_clean();}
+}
+function billingSmtpDeliver(string $to,string $subject,string $body,array $headers,?callable $factory=null): bool {
+    $mail=($factory??'billingSmtpFactory')();
+    // The existing helper must offer authenticated, encrypted SMTP.
+    if(($mail->Mailer??null)!=='smtp'||($mail->SMTPAuth??false)!==true||!in_array($mail->SMTPSecure??null,['tls','ssl'],true))
+        throw new BillingSmtpSetupException('The private SMTP factory must use authenticated SMTP with STARTTLS or implicit TLS. No message submitted.');
+    $mail->SMTPDebug=0;
+    $options=is_array($mail->SMTPOptions??null)?$mail->SMTPOptions:[];
+    $options['ssl']=array_merge(is_array($options['ssl']??null)?$options['ssl']:[],['verify_peer'=>true,'verify_peer_name'=>true,'allow_self_signed'=>false]);
+    $mail->SMTPOptions=$options;
+    $mail->Timeout=15;
+    $mail->clearAllRecipients();
+    $mail->clearReplyTos();
+    $mail->clearAttachments();
+    $mail->clearCustomHeaders();
+    $mail->CharSet='UTF-8';
+    $mail->isHTML(false);
+    if(!$mail->setFrom($headers['From'],'Barnes Pro Shop Systems',false)||!$mail->addAddress($to)||!$mail->addReplyTo($headers['Reply-To']))
+        throw new BillingSmtpSetupException('SMTP mailer rejected the sender or recipient address. No message submitted.');
+    $mail->Subject=$subject;
+    $mail->Body=$body;
+    $mail->AltBody='';
+    return $mail->send();
+}
+// Fixed diagnostic labels only; raw server messages may contain private data.
 function billingMailSubmit(array $i,array $config,?callable $transport=null): array {
+    $mode=billingMailTransport($config);$label=$mode==='smtp'?'SMTP':'PHP mail';
     if($transport===null){
-        if(!billingMailAvailable())return [false,'PHP mail() is unavailable or disabled on this admin site. Ask AOD to enable PHP mail or configure an authenticated SMTP transport.'];
-        $transport=static function(string $to,string $subject,string $body,array $headers): bool {
+        if($issue=billingMailIssue($config))return [false,$issue.' No email attempted.'];
+        $transport=$mode==='smtp'?'billingSmtpDeliver':static function(string $to,string $subject,string $body,array $headers): bool {
             $lines=[];foreach($headers as $name=>$value)$lines[]=$name.': '.$value;
             return mail($to,$subject,$body,implode("\r\n",$lines));
         };
     }
     $warning=false;
+    $base=ob_get_level();ob_start();
     set_error_handler(static function(int $severity,string $message)use(&$warning):bool{
         $warning=true;
-        // Never disclose the warning text (it can include private addresses/paths).
         return true;
     },E_WARNING|E_NOTICE);
     try{
         $ok=billingDeliver($i,$config,$transport);
         if($ok)return [true,''];
-        return [false,$warning?'PHP mail reported a transport warning and did not confirm acceptance. Ask AOD to check the PHP/sendmail logs and sender authorization.':'PHP mail returned false: the local mail transport did not confirm acceptance. Ask AOD to check sender authorization and mail service.'];
+        return [false,$warning?$label.' reported a transport warning and did not confirm acceptance. Check the AOD mail logs and sender authorization.':$label.' returned false: the mail transport did not confirm acceptance. Check your sender authorization and mail service.'];
+    }catch(BillingSmtpSetupException $err){
+        return [false,$err->getMessage()];
     }catch(Throwable $err){
         error_log('BPS billing mail transport exception: '.get_class($err));
-        return [false,'PHP mail encountered a transport error. Acceptance is uncertain; check the AOD mail log before retrying.'];
-    }finally{restore_error_handler();}
+        return [false,$label.' encountered a transport error. Acceptance is uncertain; check the AOD mail log before retrying.'];
+    }finally{restore_error_handler();while(ob_get_level()>$base)ob_end_clean();}
 }

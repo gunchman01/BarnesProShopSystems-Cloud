@@ -110,3 +110,34 @@ check(!$ok&&str_contains($issue,'returned false'),'Rejected mail submission expl
 check(!$ok&&str_contains($issue,'transport warning')&&!str_contains($issue,'private-email-secret'),'Transport warnings diagnosed without leaking details');
 [$ok,$issue]=billingMailSubmit($one,$mailCfg,function(){throw new RuntimeException('private@example.com');});
 check(!$ok&&str_contains($issue,'uncertain')&&!str_contains($issue,'private@example.com'),'Transport exceptions sanitized; acceptance uncertain');
+// Simulate the exact PHPMailer interface used by the marketing factory.
+// No SMTP network calls, mail accounts, or real recipients are used.
+final class FakeBillingMailer {
+    public string $Mailer='smtp',$SMTPSecure='tls',$CharSet='',$Subject='',$Body='',$AltBody='previous';
+    public bool $SMTPAuth=true,$html=true;
+    public int $SMTPDebug=3,$Timeout=1;
+    public array $SMTPOptions=['ssl'=>['verify_peer'=>false]],$recipients=['old@example.com'],$reply=['old@example.com'],$attachments=['old.txt'],$custom=['old-header'];
+    public string $from='';
+    public function clearAllRecipients():void{$this->recipients=[];}
+    public function clearReplyTos():void{$this->reply=[];}
+    public function clearAttachments():void{$this->attachments=[];}
+    public function clearCustomHeaders():void{$this->custom=[];}
+    public function isHTML(bool $html):void{$this->html=$html;}
+    public function setFrom(string $from,string $name,bool $auto):bool{$this->from=$from;return true;}
+    public function addAddress(string $to):bool{$this->recipients[]=$to;return true;}
+    public function addReplyTo(string $to):bool{$this->reply[]=$to;return true;}
+    public function send():bool{return true;}
+}
+$smtpCfg=$mailCfg+['transport'=>'smtp'];
+check(billingMailTransport($smtpCfg)==='smtp'&&billingMailTransport($mailCfg)==='mail','SMTP is explicit; previous PHP mail config preserved');
+check(str_contains(billingMailIssue($smtpCfg,'/nonexistent/signup-smtp.php'),'missing or unreadable'),'Missing factory detected without loading secrets');
+$f=new FakeBillingMailer();
+$mockSmtp=fn($to,$subject,$body,$headers)=>billingSmtpDeliver($to,$subject,$body,$headers,fn()=>$f);
+[$ok,$issue]=billingMailSubmit($one,$smtpCfg,$mockSmtp);
+check($ok&&$issue===''&&$f->recipients===['test@example.com']&&$f->reply===['billing@example.com']&&$f->from==='billing@example.com','SMTP sends only to test recipient with configured sender');
+check(str_starts_with($f->Subject,'[TEST]')&&str_contains($f->Body,'Custom reporting enhancement')&&!$f->html&&$f->CharSet==='UTF-8'&&$f->SMTPDebug===0&&$f->SMTPOptions['ssl']['verify_peer']&&$f->attachments===[]&&$f->custom===[],'SMTP preserves content, TLS verification and clears inherited extras');
+$f->SMTPSecure='';
+[$ok,$issue]=billingMailSubmit($one,$smtpCfg,$mockSmtp);
+check(!$ok&&str_contains($issue,'authenticated SMTP'),'Unencrypted SMTP factory fails closed');
+[$ok,$issue]=billingMailSubmit($one,$smtpCfg,fn()=>false);
+check(!$ok&&str_contains($issue,'SMTP returned false'),'SMTP rejection uses transport-specific diagnosis');
