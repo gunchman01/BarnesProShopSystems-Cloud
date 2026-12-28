@@ -47,7 +47,7 @@ function form($op,$id=0){
 }
 function redirect($login=false):never{
  if(session_status()===PHP_SESSION_ACTIVE&&!session_write_close())stop(503,'S4 - PHP could not save the session.');
- header('Location: ./?'.($login?'signed':'fresh').'='.bin2hex(random_bytes(10)),true,303);exit;
+ header('Location: ./?'.($login?'signed':'fresh').'='.bin2hex(random_bytes(10)).($login&&is_readable(dirname(__DIR__).'/barnes-private/owner-overview.php')?'&overview=1':''),true,303);exit;
 }
 if(isset($_GET['summary'])){
  if(!isset($_SESSION['owner'])||$_SERVER['REQUEST_METHOD']!=='POST'||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf']))stop(403,'Refresh and sign in.');
@@ -59,6 +59,12 @@ if(isset($_GET['xframes_import'])){
  if(!$backups)stop(503,'Install the shop backup tools first.');
  if($_SERVER['REQUEST_METHOD']==='POST'&&(!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])))stop(403,'Reopen the import page.');
  require dirname(__DIR__).'/barnes-private/xframes-import.php';
+ exit;
+}
+if(isset($_GET['overview'])){
+ if(!isset($_SESSION['owner']))stop(403,'Sign in to BPS administration first.');
+ if($_SERVER['REQUEST_METHOD']!=='GET')stop(405,'GET required.');
+ require dirname(__DIR__).'/barnes-private/owner-overview.php';
  exit;
 }
 if(isset($_GET['billing'])){
@@ -221,7 +227,7 @@ $shops=query('SELECT s.*,p.package_name,p.cycle,p.trial_end,p.founder_number,p.f
 $count=query('SELECT COUNT(*) FROM pilot_devices d LEFT JOIN pilot_archive ar ON ar.shop=d.shop WHERE ar.shop IS NULL AND d.revoked=0 AND token_hash IS NOT NULL')->fetchColumn();
 ?>
 <?php if(isset($_SESSION['cloud_secret'])):?><aside>Copy this private staff token now. Active workstations renew automatically. Inactive tokens expire within 30 days.<input readonly value="<?=e($_SESSION['cloud_secret'])?>"></aside><?php unset($_SESSION['cloud_secret']);endif?>
-<header><h1>Shop licenses</h1><a href="#admin-password">Administrator password</a><a class="billing-nav" href="./?billing=1">Billing &amp; invoices</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
+<header><h1>Shop licenses</h1><a href="./?overview=1">Business overview</a><a href="#admin-password">Administrator password</a><a class="billing-nav" href="./?billing=1">Billing &amp; invoices</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <section id="admin-password"><details><summary><?= $auth['password_hash']?'Change administrator password':'Set an administrator password' ?></summary>
 <p>Choose a unique passphrase of 15–72 bytes. Setting it replaces the old administrator key and signs out all existing owner sessions. Keep a private recovery backup.</p>
 <?php form('change_password')?><label>Current administrator key or password<input name="current_password" type="password" autocomplete="current-password" required maxlength="1024"></label><label>New password<input name="new_password" type="password" autocomplete="new-password" required minlength="15" maxlength="72"></label><label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" required minlength="15" maxlength="72"></label><button>Save password and sign out</button></form></details></section>
@@ -243,7 +249,7 @@ foreach($shops as $row){
 sort($alerts);
 if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC</strong>
 <?php foreach($alerts as [$end,$shop,$name,$label,$days]):?><div><a href="#shop-<?=$shop?>"><?=e($name)?></a> · <?=$label?> <?= $days<0?'expired':($days===0?'ends today':'ends in '.$days.' days')?> · <?=e($end)?></div><?php endforeach?></aside><?php endif?>
-<section><?php form('create')?><label>New pro shop<input required name="name" placeholder="Business name"></label><button>Add Core license</button></form></section>
+<section id="new-shop"><?php form('create')?><label>New pro shop<input required name="name" placeholder="Business name"></label><button>Add Core license</button></form></section>
 <?php foreach($shops as $s):$id=(int)$s['id'];?>
 <section id="shop-<?=$id?>"><header><h2><?=e($s['name'])?></h2><b><?=active($s)?'Active':($s['enabled']?'Expired':'Suspended')?></b></header>
 <div class="shop-summary" data-shop="<?=$id?>">
@@ -278,6 +284,6 @@ if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC
 <?php if(!$d['revoked']):form('revoke',$id)?><input type="hidden" name="device" value="<?=$d['id']?>"><label><input type="checkbox" required> Confirm</label><button class="quiet">Revoke</button></form><?php endif?></article><?php endforeach?>
 </details><?php archiveButton($s);?></section><?php endforeach?>
 <?php archiveList();?>
-<details><summary>Recent activity · UTC</summary><?php foreach(query('SELECT a.*,s.name FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop LEFT JOIN pilot_archive ar ON ar.shop=s.id WHERE ar.shop IS NULL ORDER BY a.id DESC LIMIT 50') as $a):?><p><?=e($a['occurred'].' · '.$a['name'].' · '.$a['event'])?></p><?php endforeach?></details>
+<details id="recent-activity"><summary>Recent activity · UTC</summary><?php foreach(query('SELECT a.*,s.name FROM pilot_audit a JOIN pilot_shops s ON s.id=a.shop LEFT JOIN pilot_archive ar ON ar.shop=s.id WHERE ar.shop IS NULL ORDER BY a.id DESC LIMIT 50') as $a):?><p><?=e($a['occurred'].' · '.$a['name'].' · '.$a['event'])?></p><?php endforeach?></details>
 <?php endif?></main></html>
 

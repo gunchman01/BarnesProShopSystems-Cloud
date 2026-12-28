@@ -1,0 +1,45 @@
+/* BPS owner overview only. Existing license and billing page styles unchanged. */
+.owner-overview{max-width:1440px;padding:26px clamp(16px,4vw,48px)}
+.owner-overview .overview-top{padding-bottom:20px;border-bottom:1px solid #324a67}
+.overview-top nav{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.overview-top nav a{text-decoration:none;color:#b9cbe1}
+.overview-top nav a[aria-current=page]{color:#65ead0;border-bottom:2px solid #65ead0;padding-bottom:3px}
+.overview-heading{margin:24px 0 18px}
+.overview-heading h1{margin:0;font-size:clamp(26px,4vw,36px);line-height:1.2}
+.overview-heading p{margin:5px 0 0;color:#a8bed7}
+.overview-action{padding:10px 14px;background:#65ead0;color:#09202e!important;font-weight:650;text-decoration:none;border-radius:8px}
+.overview-metrics,.overview-secondary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 12px}
+.overview-metric,.overview-secondary>div{min-width:0;background:#16273f;border:1px solid #324a67;border-radius:12px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;gap:5px;overflow-wrap:anywhere}
+.overview-metric{text-decoration:none}
+.overview-metric:hover{border-color:#65ead0}
+.overview-metric strong{font-size:clamp(22px,2.6vw,32px);line-height:1.3;color:#edf4ff;font-variant-numeric:tabular-nums}
+.overview-metric small,.overview-secondary small{color:#b9cbe1}
+.overview-metric span,.overview-secondary span,.overview-secondary a{font-size:13px}
+.overview-secondary>div{background:#102039;padding:14px 18px}
+.overview-secondary strong{font-size:23px;font-variant-numeric:tabular-nums}
+.overview-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px;align-items:start}
+.owner-overview .overview-panels section{margin:0;min-width:0;padding:18px;overflow-wrap:anywhere}
+.overview-panels h2{font-size:19px;line-height:1.3}
+.overview-panels header a{font-size:14px}
+.overview-sub{font-size:13px;color:#a8bed7;margin:8px 0}
+.overview-empty{font-size:15px;color:#b9cbe1;padding:12px 0;margin:8px 0}
+.overview-plan{margin:14px 0}
+.overview-plan>div{display:flex;justify-content:space-between;align-items:center}
+.overview-plan meter{display:block;width:100%;height:12px;accent-color:#65ead0;margin-top:5px}
+.overview-plan meter::-webkit-meter-bar{background:#0d1e33;border:0;border-radius:10px}
+.overview-plan meter::-webkit-meter-optimum-value{background:#65ead0;border-radius:10px}
+.overview-plan meter::-moz-meter-bar{background:#65ead0;border-radius:10px}
+.overview-pill{display:inline-block;background:#183c43;color:#a3efe1;border-radius:20px;padding:3px 8px;font-size:12px;white-space:nowrap}
+.overview-pill.attention,.overview-attention{color:#ffce83}
+.overview-pill.attention{background:#473720}
+.overview-warning{border-color:#dca763}
+.overview-ledger{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.overview-ledger>div{background:#0d1e33;border-radius:8px;padding:9px;min-width:0}
+.overview-ledger strong{display:block;font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.overview-activity{list-style:none;padding:0;margin:12px 0 0}
+.overview-activity li{padding:9px 0;border-top:1px solid #324a67}
+.overview-activity p{margin:3px 0;font-size:14px}
+.owner-overview footer p{font-size:13px;margin:22px 0}
+@media(max-width:960px){.overview-metrics,.overview-secondary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.overview-panels{grid-template-columns:1fr}.overview-top nav{order:3;width:100%;gap:12px}.overview-metric,.overview-secondary>div{padding:13px}.overview-heading{gap:12px}}
+@media(max-width:380px){.overview-metrics,.overview-secondary,.overview-ledger{grid-template-columns:1fr}}

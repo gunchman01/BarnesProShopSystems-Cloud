@@ -29,6 +29,9 @@ jobs:
           php -l tests/stripe-billing-test.php
           php -l licensing/barnes-private/billing-card.php
           php -l tests/card-billing-test.php
+          php -l licensing/barnes-private/owner-overview-data.php
+          php -l licensing/barnes-private/owner-overview.php
+          php -l tests/owner-overview-test.php
       - name: Prepare disposable management ledger
         run: |
           test "$GITHUB_ACTIONS" = true && test "$RUNNER_ENVIRONMENT" = github-hosted || exit 2
@@ -41,3 +44,4 @@ jobs:
           php tests/billing-test.php
           php tests/stripe-billing-test.php
           php tests/card-billing-test.php
+          php tests/owner-overview-test.php
