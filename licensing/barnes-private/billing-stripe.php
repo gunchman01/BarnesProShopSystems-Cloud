@@ -1,16 +1,38 @@
 <?php
 declare(strict_types=1);
 
+// Report only safe diagnostic labels, never values, paths other than the expected filename,
+ // or PHP exception details. Suppress accidental output from a malformed private config.
+function stripeBillingConfigStatus(?string $file=null): array {
+    $file??=__DIR__.'/billing-stripe-config.php';
+    clearstatcache(true,$file);
+    if(!is_file($file))return [null,'The private billing-stripe-config.php file was not found or is inaccessible. Confirm the exact filename and directory.'];
+    if(!is_readable($file))return [null,'The private Stripe configuration file cannot be read. Check AOD file permissions.'];
+    $base=ob_get_level();ob_start();
+    try{$c=require $file;$output=ob_get_contents();}
+    catch(Throwable $e){return [null,'The Stripe configuration contains a PHP error. Check the opening PHP tag, brackets, commas and quotes.'];}
+    finally{while(ob_get_level()>$base)ob_end_clean();}
+    if($output!==''||!is_array($c))return [null,'The Stripe configuration must start with <?php and return an array without other output.'];
+    if(($c['enabled']??null)!==true)return [null,'Set enabled to the Boolean true (without quotation marks) in the private Stripe configuration.'];
+    if(!in_array($c['mode']??null,['test','live'],true))return [null,'Set mode to test or live in the private Stripe configuration.'];
+    return [$c,null];
+}
 function stripeBillingConfig(): ?array {
-    $file=__DIR__.'/billing-stripe-config.php';
-    if(!is_readable($file))return null;
-    $c=require $file;
-    return is_array($c)&&($c['enabled']??false)===true&&in_array($c['mode']??null,['test','live'],true)?$c:null;
+    return stripeBillingConfigStatus()[0];
+}
+function stripeBillingCredentialIssue(?array $c,string $mode): ?string {
+    if(!in_array($mode,['test','live'],true))return 'Invalid Stripe mode.';
+    $v=$c[$mode]??null;
+    if(!is_array($v))return 'Missing the '.$mode.' credentials section in the private Stripe configuration.';
+    $key=$v['secret_key']??null;$secret=$v['webhook_secret']??null;
+    if(!is_string($key)||$key==='')return 'The '.$mode.' secret_key is missing. Enter the Stripe secret or restricted API key.';
+    if(!preg_match('/^(sk|rk)_'.$mode.'_[A-Za-z0-9_-]+$/D',$key))return 'The '.$mode.' secret_key must begin with sk_'.$mode.'_ or rk_'.$mode.'_. Use the secret key, not the publishable pk_ key, and remove surrounding spaces or line breaks.';
+    if(!is_string($secret)||$secret==='')return 'The '.$mode.' webhook_secret is missing. Enter the destination signing secret.';
+    if(!preg_match('/^whsec_[A-Za-z0-9_-]+$/D',$secret))return 'The '.$mode.' webhook_secret must begin with whsec_. Copy the signing secret from the webhook destination, without surrounding spaces or line breaks.';
+    return null;
 }
 function stripeBillingCredentials(?array $c,string $mode): ?array {
-    $v=$c[$mode]??null;
-    if(!is_array($v)||!is_string($v['secret_key']??null)||!is_string($v['webhook_secret']??null))return null;
-    return preg_match('/^(sk|rk)_'.$mode.'_[A-Za-z0-9]+$/D',$v['secret_key'])&&preg_match('/^whsec_[A-Za-z0-9]+$/D',$v['webhook_secret'])?$v:null;
+    return stripeBillingCredentialIssue($c,$mode)===null?$c[$mode]:null;
 }
 function stripeBillingReady(): bool {
     try{query('SELECT invoice FROM bps_billing_stripe LIMIT 1');query('SELECT event_id FROM bps_billing_stripe_events LIMIT 1');return true;}

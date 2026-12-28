@@ -27,9 +27,11 @@ $mailConfig=billingMailConfig();
 $isTest=isset($mailConfig['test_recipient']);
 $stripeReady=stripeBillingReady();
 if(!$stripeReady){http_response_code(503);exit('Install stripe-billing.sql and verify permissions before using this billing update. Shop licensing is unchanged.');}
-$stripeConfig=stripeBillingConfig();
+[$stripeConfig,$stripeConfigIssue]=stripeBillingConfigStatus();
 $stripeMode=$stripeConfig['mode']??'test';
 $stripeCreds=stripeBillingCredentials($stripeConfig,$stripeMode);
+$stripeIssue=$stripeConfigIssue??stripeBillingCredentialIssue($stripeConfig,$stripeMode);
+if(!$stripeIssue&&!extension_loaded('curl')){$stripeIssue='PHP cURL is not enabled on the server. Ask AOD to enable it.';$stripeCreds=null;}
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $id=0;
     try {
@@ -185,7 +187,7 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <header><strong>BPS <span>BARNES PRO SHOP SYSTEMS</span></strong><a href="./">Shop licenses</a><?php form('logout')?><button class="quiet">Sign out</button></form></header>
 <h1>Billing &amp; invoices</h1><p>Monthly and annual subscriptions · USD · Review drafts before emailing. Payments do not automatically extend licenses.</p>
 <div id="billing-notice"><?php if($notice):?><aside role="status"><?=e($notice)?></aside><?php endif?></div>
-<?php if(!$stripeCreds):?><aside>Automatic Stripe links are disabled. Complete private Stripe configuration; manual payment links remain available.</aside><?php else:?><aside>Stripe <?=e(strtoupper($stripeMode))?> mode. <?= $stripeMode==='test'?'Test links cannot be sent as actual invoices or mark them paid.':'Live links accept a one-time payment; email approval remains separate.'?></aside><?php endif?>
+<?php if(!$stripeCreds):?><aside>Automatic Stripe links are disabled. <?=e($stripeIssue??'Check the private Stripe configuration.')?> Manual payment links remain available.</aside><?php else:?><aside>Stripe <?=e(strtoupper($stripeMode))?> mode. <?= $stripeMode==='test'?'Test links cannot be sent as actual invoices or mark them paid.':'Live links accept a one-time payment; email approval remains separate.'?></aside><?php endif?>
 <?php if(!$mailConfig):?><aside>Invoice email is disabled until the private billing mail configuration is enabled. You can still prepare invoices.</aside><?php elseif($isTest):?><aside>Test mode: emails go only to <?=e($mailConfig['test_recipient'])?>; invoices remain drafts.</aside><?php endif?>
 <div class="shop-metrics billing-metrics"><?php foreach(['drafts'=>'Drafts','outstanding'=>'Outstanding / review','overdue'=>'Overdue','paid'=>'Recorded payments'] as $k=>$label):?><div><small><?=e($label)?></small><strong><?=billingMoney((int)$totals[$k])?></strong></div><?php endforeach?></div>
 <?php if($detail): $i=$detail;$iid=(int)$i['id'];$liveStripe=$stripeReady?stripeBillingRow($iid,'live'):null;$testStripe=$stripeReady?stripeBillingRow($iid,'test'):null;?>
@@ -197,6 +199,7 @@ $detail=isset($_GET['invoice'])?query('SELECT * FROM bps_billing_invoices WHERE 
 <?php endif?>
 <?php if($stripeReady):?>
 <h3>Stripe payment</h3>
+<?php if(!$stripeCreds):?><aside role="status"><?=e($stripeIssue??'Stripe is disabled.')?></aside><?php endif?>
 <?php foreach(['live'=>$liveStripe,'test'=>$testStripe] as $mode=>$link):if(!$link)continue;?>
 <p><strong><?=e(ucfirst($mode))?>:</strong> <?= $link['paid_at']?'Payment confirmed':($link['link_id']?'Link created':'Request reserved; retry within 20 hours')?><?php if($link['link_url']&&!$link['paid_at']&&($mode==='test'||!in_array($i['status'],['paid','void'],true))):?> · <a href="<?=e($link['link_url'])?>" target="_blank" rel="noopener noreferrer">Open <?=e($mode)?> Stripe checkout</a><?php endif?></p>
 <?php if($link['issue']):?><aside><?=e($link['issue'])?></aside><?php endif?>

@@ -28,6 +28,27 @@ check(!stripeBillingSignature($body,'t='.$now.',v1='.$sig,$secret,$now+301),'Sta
 check(!stripeBillingSignature($body,'t='.$now.',t='.$now.',v1='.$sig,$secret,$now),'Duplicate timestamp rejected');
 check(stripeBillingSignature($body,'t='.$now.',v1='.str_repeat('0',64).',v1='.$sig,$secret,$now),'Multiple signatures accepted if one matches');
 check(stripeBillingCredentials(['test'=>['secret_key'=>'sk_test_fake','webhook_secret'=>'whsec_fake']],'test')!==null&&stripeBillingCredentials(['test'=>['secret_key'=>'sk_live_fake','webhook_secret'=>'whsec_fake']],'test')===null,'Mode-specific credentials');
+$file=tempnam(sys_get_temp_dir(),'bpsstripe');
+try{
+    file_put_contents($file,"<?php return ['enabled'=>'true','mode'=>'test'];");
+    [$config,$issue]=stripeBillingConfigStatus($file);
+    check($config===null&&str_contains($issue,'Boolean true'),'String enabled diagnostic');
+    file_put_contents($file,"<?php return ['enabled'=>true,'mode'=>'test','test'=>['secret_key'=>'pk_test_fake','webhook_secret'=>'whsec_fake']];");
+    [$config,$issue]=stripeBillingConfigStatus($file);
+    check($issue===null&&str_contains(stripeBillingCredentialIssue($config,'test'),'publishable'),'Publishable key diagnosed');
+    check(str_contains(stripeBillingCredentialIssue(['test'=>['secret_key'=>'sk_test_fake','webhook_secret'=>'wrong']],'test'),'whsec_'),'Wrong signing secret diagnosed');
+    file_put_contents($file,"<?php return ['enabled'=>true,'mode'=>'test','test'=>['secret_key'=>'rk_test_fake-key_123','webhook_secret'=>'whsec_fake-secret_123']];");
+    [$config,$issue]=stripeBillingConfigStatus($file);
+    check($issue===null&&stripeBillingCredentials($config,'test')!==null,'Valid restricted key format');
+    file_put_contents($file,"NOT PHP SECRET_PLACEHOLDER");
+    ob_start();[$config,$issue]=stripeBillingConfigStatus($file);$out=ob_get_clean();
+    check($config===null&&$out===''&&!str_contains($issue,'SECRET_PLACEHOLDER'),'Malformed file output suppressed');
+    file_put_contents($file,"<?php return [;");
+    [$config,$issue]=stripeBillingConfigStatus($file);
+    check($config===null&&str_contains($issue,'PHP error'),'Parse error diagnosed without content');
+}finally{unlink($file);}
+[$config,$issue]=stripeBillingConfigStatus($file);
+check($config===null&&str_contains($issue,'not found'),'Missing file diagnosed');
 $called=[];$fail=true;
 $mock=function($creds,$method,$path,$params,$key=null)use(&$called,&$fail){
     $called[]=[$path,$params,$key];
