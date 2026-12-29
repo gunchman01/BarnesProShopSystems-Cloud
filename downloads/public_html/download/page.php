@@ -1,8 +1,8 @@
 <?php if(!isset($builds,$available))exit; ?>
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Download BPS | Barnes Pro Shop Systems</title><link rel="icon" href="bps-logo.png"><link rel="stylesheet" href="download.css"></head>
-<body><header><div class="wrap"><a href="https://barnesproshopsystems.com/"><img src="bps-logo.png" alt="" width="46" height="46"><span>BPS<small>BARNES PRO SHOP SYSTEMS</small></span></a><b>Private beta</b></div></header>
+<title>Download BPS | Barnes Pro Shop Systems</title><link rel="icon" href="/download/bps-logo.png?v=15" type="image/png"><link rel="stylesheet" href="download.css"></head>
+<body><header><div class="wrap"><a href="https://barnesproshopsystems.com/"><img src="/download/bps-logo.png?v=15" alt="BPS logo" width="46" height="46"><span>BPS<small>BARNES PRO SHOP SYSTEMS</small></span></a><b>Private beta</b></div></header>
 <main class="wrap"><div class="intro"><div><p class="eyebrow">DESKTOP APP &nbsp; / &nbsp; v<?=e($version)?></p>
 <h1>Download BPS<br>Barnes Pro Shop Systems</h1><p>Use the activation key from your invitation to download the app for your shop.</p></div>
 <img src="bowling.svg" alt=""></div>
