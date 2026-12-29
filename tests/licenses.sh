@@ -66,16 +66,16 @@ echo '#!/bin/sh' > capture; echo 'cat >> ../mail.log' >> capture; chmod +x captu
 (cd public_html && exec php -d sendmail_path="$tmp/capture" -S 127.0.0.1:18992 ../router.php) >log 2>&1 &
 pid=$!
 mkdir -p downloads/barnes-private/installers/0.6.0-beta.9
-printf 'demo' > downloads/barnes-private/installers/0.6.0-beta.9/XFrames-Setup.exe
+printf 'demo' > downloads/barnes-private/installers/0.6.0-beta.9/BPS-Setup.exe
 cd downloads/public_html
 for file in download/*.php;do php -l "$file";done
 cmp download/release.php ../../barnes-private/desktop-release.php
 # Validate the checked-in production manifest before replacing it with the isolated CI fixture.
-php -r '$r=require "download/release.php"; if($r["version"]!==$version||!preg_match("/^\d+\.\d+\.\d+(-beta\.\d+)?$/D",$version)||array_keys($r["builds"])!==["windows","apple","intel"]||$priorVersions!==[])exit(1); $expected=["windows"=>"XFrames-Setup.exe","apple"=>"XFrames-Setup-arm64.dmg","intel"=>"XFrames-Setup-x64.dmg"]; foreach($r["builds"] as $platform=>$build){if(count($build)!==5||$build[0]!==$expected[$platform]||!is_int($build[1])||$build[1]<1||!preg_match("/^[a-f0-9]{64}$/D",$build[4]))exit(1);}'
+php -r '$r=require "download/release.php"; if($r["version"]!==$version||!preg_match("/^\d+\.\d+\.\d+(-beta\.\d+)?$/D",$version)||array_keys($r["builds"])!==["windows","apple","intel"]||$priorVersions!==[])exit(1); $expected=["windows"=>"BPS-Setup.exe","apple"=>"BPS-Setup-arm64.dmg","intel"=>"BPS-Setup-x64.dmg"]; foreach($r["builds"] as $platform=>$build){if(count($build)!==5||$build[0]!==$expected[$platform]||!is_int($build[1])||$build[1]<1||!preg_match("/^[a-f0-9]{64}$/D",$build[4]))exit(1);}'
 cat > download/release.php <<'PHP'
 <?php
 $version='0.6.0-beta.9';
-$builds=['windows'=>['XFrames-Setup.exe',4,'Windows','64-bit PC',hash('sha256','demo')]];
+$builds=['windows'=>['BPS-Setup.exe',4,'Windows','64-bit PC',hash('sha256','demo')]];
 return ['version'=>$version,'builds'=>$builds,'notes'=>'CI'];
 PHP
 cp download/release.php ../../barnes-private/desktop-release.php
@@ -465,9 +465,13 @@ assert session(action='updates',file='bad')==400
 assert session(secret=secrets.token_hex(32),action='updates',file='XFrames-Setup.exe')==403
 release=session(action='updates',file='XFrames-Setup.exe')['release']
 assert release['digest']=='sha256:'+hashlib.sha256(b'demo').hexdigest()
+assert release['file']=='XFrames-Setup.exe'
+branded=session(action='updates',file='BPS-Setup.exe')['release']
+assert branded['file']=='BPS-Setup.exe' and branded['digest']==release['digest'] and branded['size']==release['size']
+installer(branded['ticket'],200)
 installer(release['ticket'],200)
 installer(release['ticket'],403,'apple')
-fixture='downloads/barnes-private/installers/0.6.0-beta.9/XFrames-Setup.exe'
+fixture='downloads/barnes-private/installers/0.6.0-beta.9/BPS-Setup.exe'
 with open(fixture,'wb') as f:f.write(b'bad!')
 installer(release['ticket'],503)
 with open(fixture,'wb') as f:f.write(b'demo')
@@ -483,7 +487,7 @@ def download(expected,key=newcode,platform='windows',origin='https://updates.bar
  except u.HTTPError as e:r=e
  body=r.read()
  assert r.status==expected and key.encode() not in body,(r.status,expected)
- if expected==200:assert body==b'demo' and 'XFrames-Setup.exe' in r.headers['Content-Disposition']
+ if expected==200:assert body==b'demo' and 'BPS-Setup.exe' in r.headers['Content-Disposition']
 assert b'Choose your computer' in u.urlopen('http://127.0.0.1:18993/download/').read()
 assert u.urlopen('http://127.0.0.1:18993/download/').headers['Referrer-Policy']=='same-origin'
 info=json.load(u.urlopen('http://127.0.0.1:18993/download/?availability=1'))
