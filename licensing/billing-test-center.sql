@@ -1,5 +1,6 @@
 -- Isolated synthetic Stripe sandbox records. No references to customers, shops,
 -- invoices, subscriptions, renewals, stock or production payment tables.
+USE barnesps_management;
 CREATE TABLE IF NOT EXISTS bps_billing_test_runs (
  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
  nonce CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
