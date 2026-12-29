@@ -124,7 +124,8 @@ function btMailRecipient(?array $m):?string{
     $to=$m['billing_test_recipient']??null;
     return is_string($to)&&billingEmail($to)?$to:null;
 }
-function btSend(int $id,?array $m,callable $transport='billingSmtpDeliver'):void{
+function btSend(int $id,?array $m,?callable $transport=null):void{
+    $transport??='billingSmtpDeliver';
     $to=btMailRecipient($m);
     if(!$to||billingMailTransport($m)!=='smtp')throw new DomainException('Configure billing_test_recipient and working SMTP in billing-mail.php.');
     $r=btTx(function()use($id){
