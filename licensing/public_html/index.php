@@ -72,6 +72,11 @@ if(isset($_GET['overview'])){
  require dirname(__DIR__).'/barnes-private/owner-overview.php';
  exit;
 }
+if(isset($_GET['billing_test'])){
+ if(!isset($_SESSION['owner']))stop(403,'Sign in to BPS administration first.');
+ if($_SERVER['REQUEST_METHOD']==='POST'&&(!$restored||!$sentCookie||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])))stop(403,'Reopen the Billing Test Center and sign in again.');
+ require dirname(__DIR__).'/barnes-private/billing-test-panel.php';exit;
+}
 if(isset($_GET['billing'])){
  if(!isset($_SESSION['owner']))stop(403,'Sign in to BPS administration first.');
  if($_SERVER['REQUEST_METHOD']==='POST'&&(!$restored||!$sentCookie||!is_string($_POST['csrf']??null)||!hash_equals($_SESSION['csrf'],$_POST['csrf'])))stop(403,'Reopen the billing page and sign in again.');

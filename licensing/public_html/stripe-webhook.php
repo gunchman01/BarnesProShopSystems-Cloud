@@ -20,6 +20,13 @@ try{
     $event=json_decode($body,true,32,JSON_THROW_ON_ERROR);
     if(!is_array($event)||($event['livemode']??null)!==($mode==='live'))stop(400,'Invalid event mode.');
     if(!in_array($event['type']??null,['checkout.session.completed','checkout.session.async_payment_succeeded'],true))stop(200,'Ignored.');
+    // Test-center events must never enter the production invoice ledger.
+    if(isset($event['data']['object']['metadata']['bps_test_run'])){
+        if($mode!=='test')stop(200,'Ignored.');
+        require_once dirname(__DIR__).'/barnes-private/billing-test-center.php';
+        if(btWebhook($event,$creds,'stripeBillingApi'))stop(200,'Received.');
+        stop(200,'Ignored.');
+    }
     $obj=$event['data']['object']??[];
     if(!stripeId($obj['id']??null,'cs_',180)||!stripeId($obj['payment_link']??null,'plink_'))stop(200,'Ignored.');
     if(!query('SELECT invoice FROM bps_billing_stripe WHERE link_id=? AND mode=?',$obj['payment_link'],$mode)->fetchColumn())stop(200,'Ignored.');

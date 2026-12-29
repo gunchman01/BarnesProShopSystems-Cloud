@@ -12,5 +12,7 @@ return [
     'support_admin_email'=>'replace-with-your-support-inbox@example.com',
     'notices_since'=>'', // UTC YYYY-MM-DD, no historical backfill before this date
     'from'=>'replace-with-your-authorized-sender@example.com',
+    // Test Center only; keep production test_recipient unset when live.
+    'billing_test_recipient'=>'replace-with-your-verified-test-email@example.com',
     'test_recipient'=>'replace-with-your-verified-test-email@example.com',
 ];
