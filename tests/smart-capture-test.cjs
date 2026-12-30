@@ -25,7 +25,7 @@ function fixture({valid=true,getUserMedia,send=async()=>({ok:true,json:async()=>
  assert.equal(a.elements['camera-panel'].hidden,false);assert.equal(a.elements.snap.disabled,false);
  await a.fire('snap');
  assert.equal(stopped,1);assert.equal(a.elements.preview.hidden,false);assert.equal(a.elements.upload.disabled,false);
- await a.fire('capture','submit');assert.equal(a.posts.length,1);assert.equal(JSON.parse(a.posts[0].args.body).photo,'ZmFrZQ==');assert.equal(a.elements.capture.hidden,true);
+ await a.fire('capture','submit');assert.equal(a.posts.length,1);assert.equal(a.posts[0].args.referrerPolicy,'same-origin');assert.equal(a.posts[0].args.mode,'same-origin');assert.equal(JSON.parse(a.posts[0].args.body).photo,'ZmFrZQ==');assert.equal(a.elements.capture.hidden,true);
  await a.fire('capture','submit');assert.equal(a.posts.length,1);
  const b=fixture({getUserMedia:async()=>{throw Error('Permission denied')}});
  await b.fire('take');assert.equal(b.elements.native.hidden,false);assert.match(b.elements.status.textContent,/Live camera unavailable/);
@@ -40,6 +40,9 @@ function fixture({valid=true,getUserMedia,send=async()=>({ok:true,json:async()=>
  const pending=e.fire('take');await e.fire('cancel');resolve(stream);await pending;
  assert.equal(stopped,2);assert.equal(e.elements['camera-panel'].hidden,true);
  const f=fixture({getUserMedia:async()=>stream});await f.fire('take');f.document.hidden=true;f.events.visibilitychange();assert.equal(stopped,3);assert.equal(f.elements['camera-panel'].hidden,true);
- const g=fixture({send:async()=>({ok:false,json:async()=>({error:'bad_photo'})})});await g.fire('choose');g.elements.photo.files=[{size:1000}];await g.fire('photo','change');await g.fire('capture','submit');assert.equal(g.elements.upload.disabled,false);assert.equal(g.elements.take.disabled,false);
+ const g=fixture({send:async()=>({ok:false,status:422,json:async()=>({error:'bad_photo'})})});await g.fire('choose');g.elements.photo.files=[{size:1000}];await g.fire('photo','change');await g.fire('capture','submit');assert.equal(g.elements.upload.disabled,false);assert.equal(g.elements.take.disabled,false);assert.match(g.elements.status.textContent,/HTTP 422; bad_photo/);
+ const h=fixture({send:async()=>({ok:false,status:403,json:async()=>({error:'origin_rejected'})})});await h.fire('choose');h.elements.photo.files=[{size:1000}];await h.fire('photo','change');await h.fire('capture','submit');assert.match(h.elements.status.textContent,/HTTP 403; origin_rejected/);assert.doesNotMatch(h.elements.status.textContent,/expired/);
+ const i=fixture({send:async()=>({ok:false,status:409,json:async()=>({error:'already_uploaded'})})});await i.fire('choose');i.elements.photo.files=[{size:1000}];await i.fire('photo','change');await i.fire('capture','submit');assert.equal(i.elements.capture.hidden,true);assert.match(i.elements.status.textContent,/already been received/);
+ const j=fixture({send:async()=>({ok:false,status:413,json:async()=>{throw Error('non-JSON')}})});await j.fire('choose');j.elements.photo.files=[{size:1000}];await j.fire('photo','change');await j.fire('capture','submit');assert.match(j.elements.status.textContent,/HTTP 413/);
  console.log('PASS: camera preview, capture, separate file picker, permission and native fallback, one-time upload UX, cancellation, tab switch and retry');
 })().catch(e=>{console.error(e);process.exitCode=1});

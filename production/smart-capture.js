@@ -82,9 +82,25 @@ form.addEventListener('submit',async e=>{
  e.preventDefault();if(!valid||!photo||button.disabled||sending)return;
  sending=true;button.disabled=take.disabled=choose.disabled=native.disabled=file.disabled=nativeFile.disabled=true;stopCamera();status.textContent='Sending photo…';
  try{
-  const r=await fetch(location.pathname,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,photo})});
-  const d=await r.json();
-  if(!r.ok||!d.uploaded)throw Error(d.error==='bad_photo'?'Photo may be too large or invalid.':'This capture link may have expired or already been used.');
+  const r=await fetch(location.pathname,{method:'POST',mode:'same-origin',referrerPolicy:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,photo})});
+  let d;try{d=await r.json()}catch{throw Error('The server returned an unexpected response (HTTP '+r.status+').')}
+  if(!r.ok||!d.uploaded){
+   const messages={
+    origin_rejected:'The browser blocked the secure upload origin. Open a fresh QR link directly in Safari or Chrome.',
+    https_required:'The upload requires HTTPS. Open a new QR link from BPS.',
+    invalid_link:'The capture link is missing or malformed. Scan a new QR code.',
+    link_inactive:'This capture session is no longer active or authorized. Check BPS and create a new QR link if needed.',
+    expired:'This capture session is no longer active. Check BPS and generate a new QR link.',
+    link_changed:'The capture session changed during upload. Check BPS before creating a new QR link.',
+    scan_disabled:'AI scanning is no longer enabled for this shop. Contact BPS.',
+    bad_request:'The upload request was rejected. Open a fresh QR link in Safari or Chrome.',
+    bad_photo:'The photo may be too large or invalid. Crop the sheet or choose a smaller photo.',
+    unavailable:'The BPS upload service is unavailable. Contact BPS; do not keep rescanning.'
+   };
+   if(d.error==='already_uploaded'){resetPhoto();form.hidden=true;status.textContent='A photo has already been received for this link. Return to BPS and click Check for uploaded photo.';return;}
+   const code=Object.hasOwn(messages,d.error)?d.error:'unknown';
+   throw Error((messages[code]||'Upload failed.')+' (HTTP '+r.status+'; '+code+').');
+  }
   resetPhoto();file.value=nativeFile.value='';form.hidden=true;status.textContent='Photo received. Return to BPS on the computer to review and extract it.';
  }catch(e){status.textContent=e.message+' If the upload was interrupted, check BPS before creating another link.';take.disabled=choose.disabled=native.disabled=file.disabled=nativeFile.disabled=false;button.disabled=false;}
  finally{sending=false;}
