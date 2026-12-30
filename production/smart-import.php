@@ -5,13 +5,40 @@ function smartFields():array {
  foreach(['Middle','Ring','Index','Pinky'] as $f)foreach(['Span','Drill size','Pitch','Lateral','Insert'] as $v)$keys[]="$f $v";
  return array_merge($keys,['Thumb bit size','Thumb actual size','Thumb pitch','Thumb lateral','Thumb oval','Thumb width','Thumb offset','Thumb milled at','Thumb insert']);
 }
-function smartConfig(string $private,int $shop):array {
- $path=$private.'smart-import-config.php';
- $cfg=is_readable($path)?require $path:[];
- $key=$cfg['key']??'';$captureKey=$cfg['capture_key']??'';$model=$cfg['model']??'gpt-6-luna';$lim=$cfg['limits'][$shop]??[];
- if(($cfg['enabled']??false)!==true||!is_string($key)||!str_starts_with($key,'sk-')||preg_match('/\s/',$key)||!is_string($model)||!preg_match('/^gpt-[a-z0-9.-]{1,70}$/D',$model)||!function_exists('curl_init')||!function_exists('openssl_encrypt')||!is_string($captureKey)||!preg_match('/^[a-f0-9]{64}$/D',$captureKey))return [];
+// Private configuration diagnostics: fixed messages only. Never include a secret,
+// raw config, provider response, file contents, or customer information.
+function smartConfig(string $private,int $shop,?string &$issue=null):array {
+ $issue=null;$path=$private.'smart-import-config.php';
+ if(!is_file($path)||!is_readable($path)){$issue='The private smart-import-config.php file is missing or unreadable.';return [];}
+ // A missing PHP opening tag can cause require to print the actual file.
+ // Discard any output, including on parse/initialization failure.
+ ob_start();
+ try{$cfg=require $path;}catch(Throwable $e){$issue='The private configuration contains a PHP error. Check syntax and quotes.';return [];}
+ finally{ob_end_clean();}
+ if(!is_array($cfg)){$issue='The configuration must start with <?php and return an array.';return [];}
+ if(($cfg['enabled']??false)!==true){$issue='Set enabled to the PHP boolean true, without quotes.';return [];}
+ $key=$cfg['key']??'';$captureKey=$cfg['capture_key']??'';$model=$cfg['model']??'gpt-6-luna';
+ if(!is_string($key)||!str_starts_with($key,'sk-')||strlen($key)<=3||preg_match('/\s/',$key)){$issue='OpenAI key must start with sk- and contain no whitespace.';return [];}
+ if(!is_string($captureKey)||!preg_match('/^[a-f0-9]{64}$/D',$captureKey)){$issue='Capture key must be exactly 64 lowercase hexadecimal characters (0-9, a-f).';return [];}
+ if(!is_string($model)||!preg_match('/^gpt-[a-z0-9.-]{1,70}$/D',$model)){$issue='The model name is invalid.';return [];}
+ if(!function_exists('curl_init')){$issue='PHP cURL is unavailable on the API site.';return [];}
+ if(!function_exists('openssl_encrypt')){$issue='PHP OpenSSL is unavailable on the API site.';return [];}
+ $limits=$cfg['limits']??null;
+ if(!is_array($limits)||!isset($limits[$shop])||!is_array($limits[$shop])){$issue='No scanning allowance found for this numeric shop ID. Check the limits array.';return [];}
+ $lim=$limits[$shop];
  $daily=min(500,max(0,(int)($lim['daily']??0)));$monthly=min(10000,max(0,(int)($lim['monthly']??0)));
- return $daily&&$monthly?compact('key','model','daily','monthly','captureKey'):[];
+ if(!$daily||!$monthly){$issue='Both daily and monthly scanning allowances must be greater than zero.';return [];}
+ return compact('key','model','daily','monthly','captureKey');
+}
+function smartWriteStatus(string $private,int $shop,?string $issue):void {
+ $status=gmdate('Y-m-d H:i:s').' UTC | Shop ID: '.$shop.' | '.($issue??'Configuration passed. OpenAI has not been contacted by this check.').PHP_EOL;
+ if($issue!==null)error_log('BPS Smart Import: '.trim($status));
+ // This is an operator-only status file next to the private configuration.
+ // No data or secrets go into the public web root.
+ $path=$private.'smart-import-status.txt';
+ if(is_link($path)||@file_put_contents($path,$status,LOCK_EX)===false){
+  error_log('BPS Smart Import: private status file could not be written. '.trim($status));
+ }
 }
 function smartSeal(string $photo,string $key,string $id):string {
  $iv=random_bytes(12);$tag='';
@@ -79,8 +106,9 @@ function smartMeter(PDO $db,int $shop,string $day,array $usage):void {
  $db->prepare('UPDATE smart_scan_usage SET measured=measured+1,input_tokens=input_tokens+?,cached_tokens=cached_tokens+?,output_tokens=output_tokens+? WHERE shop=? AND day_utc=?')->execute([$in,$cached,$out,$shop,$day]);
 }
 function smartRoute(PDO $db,array $user,string $private,array $args):never {
- $shop=(int)$user['shop'];$cfg=smartConfig($private,$shop);
- if(!$cfg)reply(403,['error'=>'smart_disabled']);
+ $shop=(int)$user['shop'];$cfg=smartConfig($private,$shop,$issue);
+ if(!$cfg){smartWriteStatus($private,$shop,$issue);reply(403,['error'=>'smart_disabled']);}
+ if(($args['op']??'')==='budget')smartWriteStatus($private,$shop,null);
  $db->exec('DELETE FROM smart_scan_upload WHERE expires<=UTC_TIMESTAMP()');
  $op=$args['op']??'';
  if($op==='budget')reply(200,smartBudget($db,$shop,$cfg));

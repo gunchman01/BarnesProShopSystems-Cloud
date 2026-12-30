@@ -25,3 +25,38 @@ rejects(fn()=>smartResult(['status'=>'completed','output'=>[['content'=>[['type'
 $answer['output'][0]['content'][0]['text']=json_encode(['is_drill_sheet'=>false,'fields'=>$fields,'uncertain'=>[]]);
 rejects(fn()=>smartResult($answer),'Non-sheet rejected');
 check(smartConfig(__DIR__.'/does-not-exist/',1)===[],'Missing config fails closed');
+
+// Configuration messages do not include key material or PHP source.
+$dir=sys_get_temp_dir().'/bps-smart-config-'.bin2hex(random_bytes(8)).'/';
+mkdir($dir,0700);
+$path=$dir.'smart-import-config.php';
+$secret='sk-test-'.bin2hex(random_bytes(10));
+$capture=bin2hex(random_bytes(32));
+$cfg=['enabled'=>true,'key'=>$secret,'capture_key'=>$capture,'model'=>'gpt-6-luna','limits'=>[5=>['daily'=>20,'monthly'=>100]]];
+function putConfig(string $path,array $cfg):void{file_put_contents($path,'<?php return '.var_export($cfg,true).';');}
+try{
+ check(smartConfig($dir,5,$issue)===[]&&str_contains($issue,'missing or unreadable'),'Missing file diagnosed');
+ file_put_contents($path,'<?php return [');
+ check(smartConfig($dir,5,$issue)===[]&&str_contains($issue,'PHP error'),'Malformed PHP diagnosed');
+ file_put_contents($path,$secret);
+ ob_start();$result=smartConfig($dir,5,$issue);$leak=ob_get_clean();
+ check($result===[]&&$leak===''&&str_contains($issue,'return an array'),'Non-PHP content does not leak');
+ putConfig($path,array_replace($cfg,['enabled'=>'true']));
+ check(smartConfig($dir,5,$issue)===[]&&str_contains($issue,'boolean true'),'String enabled diagnosed');
+ putConfig($path,array_replace($cfg,['capture_key'=>'incorrect']));
+ check(smartConfig($dir,5,$issue)===[]&&str_contains($issue,'64 lowercase'),'Invalid capture key diagnosed');
+ putConfig($path,array_replace($cfg,['key'=>$secret.' ']));
+ check(smartConfig($dir,5,$issue)===[]&&str_contains($issue,'whitespace'),'Whitespace in API key diagnosed');
+ putConfig($path,$cfg);
+ if(function_exists('curl_init')&&function_exists('openssl_encrypt')){
+  check(smartConfig($dir,6,$issue)===[]&&str_contains($issue,'numeric shop ID'),'Incorrect shop ID diagnosed');
+  check(smartConfig($dir,5,$issue)['daily']===20&&$issue===null,'Correct shop configuration accepted');
+  putConfig($path,array_replace($cfg,['limits'=>[5=>['daily'=>0,'monthly'=>100]]]));
+  check(smartConfig($dir,5,$issue)===[]&&str_contains($issue,'greater than zero'),'Zero allowance diagnosed');
+ }
+ smartWriteStatus($dir,5,$issue);
+ $status=file_get_contents($dir.'smart-import-status.txt');
+ check(str_contains($status,'Shop ID: 5')&&!str_contains($status,$secret)&&!str_contains($status,$capture),'Private status includes shop ID but no secrets');
+ smartWriteStatus($dir,5,null);
+ check(str_contains(file_get_contents($dir.'smart-import-status.txt'),'Configuration passed'),'Successful diagnostic status replaces prior failure');
+}finally{foreach(glob($dir.'*') as $file)unlink($file);rmdir($dir);}
