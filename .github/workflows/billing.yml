@@ -75,3 +75,4 @@ jobs:
           php tests/owner-overview-test.php
           php tests/support-test.php
           php tests/smart-meter-test.php
+          bash tests/smart-capture-db-test.sh

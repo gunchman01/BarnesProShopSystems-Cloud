@@ -10,7 +10,7 @@ trap 'kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 url=http://127.0.0.1:18997/smart-capture.php
 for i in {1..20}; do if curl -fsS -D "$tmp/headers" "$url" >"$tmp/page"; then break; fi; sleep .2; done
 grep -qi '^Referrer-Policy: same-origin' "$tmp/headers"
-grep -q '/smart-capture.js?v=3' "$tmp/page"
+grep -q '/smart-capture.js?v=4' "$tmp/page"
 check() {
  local expected="$1" code="$2" origin="$3" data="$4" actual
  actual="$(curl -sS -o "$tmp/response" -w '%{http_code}' -H 'Content-Type: application/json' -H "Origin: $origin" --data "$data" "$url")"

@@ -95,6 +95,12 @@ form.addEventListener('submit',async e=>{
     scan_disabled:'AI scanning is no longer enabled for this shop. Contact BPS.',
     bad_request:'The upload request was rejected. Open a fresh QR link in Safari or Chrome.',
     bad_photo:'The photo may be too large or invalid. Crop the sheet or choose a smaller photo.',
+    upload_setup_failed:'The upload service could not initialize. Contact BPS.',
+    upload_config_failed:'The API site could not load the upload configuration. Contact BPS.',
+    upload_database_failed:'The upload service could not connect to its database. Contact BPS.',
+    upload_lookup_failed:'The upload service could not verify the capture session in the database. Contact BPS.',
+    upload_encrypt_failed:'The upload service could not encrypt the photo. Contact BPS.',
+    upload_store_failed:'The upload service could not save the encrypted photo. Contact BPS.',
     unavailable:'The BPS upload service is unavailable. Contact BPS; do not keep rescanning.'
    };
    if(d.error==='already_uploaded'){resetPhoto();form.hidden=true;status.textContent='A photo has already been received for this link. Return to BPS and click Check for uploaded photo.';return;}
