@@ -4,7 +4,8 @@ ini_set('display_errors','0');
 header('Cache-Control: no-store');
 header('Referrer-Policy: no-referrer');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+header('Permissions-Policy: camera=(self), microphone=()');
+header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
 function rows(PDO $db,string $sql,array $args=[]):array {$s=$db->prepare($sql);$s->execute($args);return $s->fetchAll(PDO::FETCH_ASSOC);}
 function reply(int $status,array $body):never {header('Content-Type: application/json; charset=utf-8');http_response_code($status);exit(json_encode($body,JSON_THROW_ON_ERROR));}
 set_exception_handler(static function(Throwable $e):void {error_log('BPS smart capture unavailable at line '.$e->getLine());reply(503,['error'=>'unavailable']);});
@@ -39,4 +40,19 @@ SQL,[$hash])[0]??null;
  reply(200,['uploaded'=>true]);
 }
 if($_SERVER['REQUEST_METHOD']!=='GET')reply(405,['error'=>'method']);
-?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS Smart Import</title><link rel="stylesheet" href="/smart-capture.css"><script defer src="/smart-capture.js"></script></head><body><main><header><strong>BPS</strong><span>Barnes Pro Shop Systems</span></header><h1>Scan a drill sheet</h1><p>Take a clear, straight-on photo of one sheet. Include all measurements and labels. Only upload records your shop is authorized to process.</p><form id="capture"><label>Drill sheet photo<input id="photo" type="file" accept="image/*" capture="environment" required></label><img id="preview" alt="Review the selected drill sheet" hidden><button id="upload" disabled>Send photo to BPS</button></form><p id="status" role="status">Opening secure capture session…</p><small>One-time link · expires in 15 minutes. This only sends the photo to the owner's review screen; nothing is added to the customer record.</small></main></body></html>
+?><!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BPS Smart Import</title><link rel="stylesheet" href="/smart-capture.css?v=2"><script defer src="/smart-capture.js?v=2"></script></head><body><main><header><strong>BPS</strong><span>Barnes Pro Shop Systems</span></header><h1>Scan a drill sheet</h1><p>Take a clear, straight-on photo of one sheet. Include all measurements and labels. Only upload records your shop is authorized to process.</p><form id="capture">
+<div id="choices">
+<button id="take" type="button" disabled>Take photo</button>
+<button id="choose" type="button" class="secondary" disabled>Upload existing photo</button>
+<input id="camera-file" type="file" accept="image/*" capture="environment" hidden>
+<input id="photo" type="file" accept="image/*" hidden>
+<button id="native" type="button" class="secondary" hidden>Open phone's camera picker</button>
+</div>
+<div id="camera-panel" hidden>
+<video id="camera" autoplay muted playsinline aria-label="Live camera preview"></video>
+<button id="snap" type="button" disabled>Capture photo</button>
+<button id="cancel" type="button" class="secondary">Cancel camera</button>
+</div>
+<img id="preview" alt="Review the selected drill sheet" hidden>
+<button id="upload" type="submit" disabled>Send photo to BPS</button>
+</form><p id="status" role="status">Opening secure capture session…</p><small>One-time link · expires in 15 minutes. This only sends the photo to the owner's review screen; nothing is added to the customer record.</small></main></body></html>

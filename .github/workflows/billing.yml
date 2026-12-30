@@ -55,6 +55,7 @@ jobs:
           php -l tests/smart-import-test.php
           php -l tests/smart-meter-test.php
           php tests/smart-import-test.php
+          node tests/smart-capture-test.cjs
       - name: Prepare disposable management ledger
         run: |
           test "$GITHUB_ACTIONS" = true && test "$RUNNER_ENVIRONMENT" = github-hosted || exit 2
