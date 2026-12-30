@@ -20,8 +20,8 @@ set_exception_handler(static function(Throwable $e): void {
 });
 if(!in_array($_SERVER['HTTPS']??'',['1','on'],true))reply(403,['error'=>'https_required']);
 $route=$_GET['resource']??'';
-$write=in_array($route,['save','stock','branding','decide','pickup','smart'],true);
-if(!in_array($route,['smart','pickup','campaigns','registrations','decide','session','branding','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
+$write=in_array($route,['save','stock','branding','decide','pickup','smart','mailSettings'],true);
+if(!in_array($route,['mailSettings','smart','pickup','campaigns','registrations','decide','session','branding','save','stock','snapshot','changes'],true)||array_diff(array_keys($_GET),['resource','cursor','id']))reply(400,['error'=>'bad_request']);
 if($_SERVER['REQUEST_METHOD']!==(($write||in_array($route,['registrations','campaigns'],true))?'POST':'GET'))reply(405,['error'=>'method']);
 $device=$_SERVER['HTTP_X_BPS_DEVICE']??'';
 $staff=$_SERVER['HTTP_X_BPS_STAFF']??'';
@@ -69,6 +69,12 @@ if($route==='smart'){
  $args=json_decode($raw,true,8);
  if(!is_array($args))reply(400,['error'=>'bad_request']);
  smartRoute($registry,$user,$private,$args);
+}
+if($route==='mailSettings'){
+ $db->rollBack();require_once $private.'shop-mail.php';
+ $raw=file_get_contents('php://input',false,null,0,8193);$in=json_decode($raw,true,8);
+ if(strlen($raw)>8192||!is_array($in))reply(400,['error'=>'bad_request']);
+ shopMailRoute($registry,$private,$user,$in);
 }
 if($route==='pickup')require $private.'pickup.php';
 if($route==='campaigns')require $private.'campaigns.php';

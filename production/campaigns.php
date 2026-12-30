@@ -91,8 +91,8 @@ if($action==='save'){
  reply(200,['id'=>$id,'revision'=>$draft?(int)$draft['revision']+1:1]);
 }
 if(!$target||$target!==($in['target']??null))reply(403,['error'=>'test_address']);
-require_once $private.'signup-smtp.php';
-$mail=signupMailer();
+require_once $private.'shop-mail.php';
+try{$mail=shopMailer($registry,$private,$shop,$biz,$user['business_name']);}catch(Throwable $e){reply(503,['error'=>'mail_not_ready']);}
 $mail->addAddress($target);
 
 $day=reserveCampaign($registry,$shop,'test',$aiLimit,$aiKey!=='');

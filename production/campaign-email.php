@@ -29,7 +29,7 @@ function campaignBrand(?array $page):array {
 function composeCampaign($mail,string $name,array $draft,array $brand,bool $live=false,bool $tracked=false):void {
     $e=static fn($s)=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
     $name=trim(preg_replace('/[[:cntrl:]]/',' ',$name))?:'Pro Shop';
-    $mail->setFrom($mail->From,$name);
+    $mail->setFrom($mail->From,($mail->FromName??'')?:$name);
     $mail->Subject=($live?'':'[TEST] ').$draft['subject'];
     $mail->isHTML(true);
     $d=campaignDesign($draft);

@@ -48,6 +48,15 @@ jobs:
           php -l licensing/barnes-private/support-panel.php
           php -l tests/support-test.php
           php -l production/shop.php
+          php -l production/shop-mail.php
+          php -l production/shop-mail-key.example.php
+          php -l production/pickup.php
+          php -l production/campaigns.php
+          php -l production/campaign-email.php
+          php -l production/send-campaigns.php
+          php -l tests/shop-mail-test.php
+          php -l tests/shop-mail-db-test.php
+          php tests/shop-mail-test.php
           php -l licensing/barnes-private/smart-policy-panel.php
           php -l production/smart-import.php
           php -l production/smart-capture.php
@@ -69,6 +78,8 @@ jobs:
           root barnesps_management < production/smart-import.sql
           root barnesps_management < production/smart-policy.sql
           root barnesps_management < production/smart-policy.sql
+          root barnesps_management < production/shop-mail.sql
+          root barnesps_management < production/shop-mail.sql
       - name: Verify billing schedules, ledger and mock emails
         run: |
           php tests/billing-test.php
@@ -78,4 +89,5 @@ jobs:
           php tests/owner-overview-test.php
           php tests/support-test.php
           php tests/smart-meter-test.php
+          php tests/shop-mail-db-test.php
           bash tests/smart-capture-db-test.sh

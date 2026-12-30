@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if(PHP_SAPI!=='cli'){http_response_code(404);exit;}
 $private=__DIR__.'/';
-foreach(['tenant','delivery','batch','campaign-email','campaign-links','signup-smtp'] as $lib)require_once $private.$lib.'.php';
+foreach(['tenant','delivery','batch','campaign-email','campaign-links','shop-mail'] as $lib)require_once $private.$lib.'.php';
 function rows(PDO $db,string $sql,array $args=[]):array{
     $q=$db->prepare($sql);$q->execute($args);return $q->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -29,7 +29,7 @@ function process20(PDO $reg,string $private,array $job):void{
     if(!$p||$p['customer']!==$r['customer']||$p['opted']!==$r['consent_at']){$skip('Consent, location or customer changed');return;}
     $data=json_decode($a['content_json'],true,16,JSON_THROW_ON_ERROR);
     $draft=$data['draft'];$brand=$data['brand'];
-    $mail=signupMailer();
+    $mail=shopMailer($reg,$private,$shop,$biz,$a['business_name']);
     $mail->addAddress($r['recipient']);
     $message=$a['tracked']?trackTestLinks($reg,$shop,$draft,$brand):null;
     composeCampaign($mail,$a['business_name'],$draft,$brand,true,(bool)$a['tracked']);

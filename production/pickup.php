@@ -19,9 +19,8 @@ $color=preg_match('/^#[0-9a-f]{6}$/iD',$brand['color']??'')?$brand['color']:'#23
 $name=preg_replace('/[[:cntrl:]]/',' ',$user['business_name']);
 $esc=static fn($s)=>htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
 $img=is_string($logo)&&str_starts_with($logo,'https://')&&filter_var($logo,FILTER_VALIDATE_URL)?'<img width="96" alt="" src="'.$esc($logo).'"><br>':'';
-require_once $private.'signup-smtp.php';
-$mail=signupMailer();
-$mail->setFrom($mail->From,$name);
+require_once $private.'shop-mail.php';
+try{$mail=shopMailer($registry,$private,$shop,$user['business_id'],$name);}catch(Throwable $e){reply(503,['error'=>'mail_not_ready']);}
 $mail->addAddress($recipient);
 $mail->Subject=$p['subject'];
 $mail->isHTML(true);
