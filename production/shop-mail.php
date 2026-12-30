@@ -61,7 +61,7 @@ function mailSave(PDO $db,string $private,int $shop,string $biz,array $in):array
  if(!is_string($password)||strlen($password)>1024||strpbrk($password,"\r\n\0")!==false)throw new DomainException('mail_fields');
  $db->beginTransaction();
  try{
-  if(!rows($db,'SELECT id FROM pilot_shops WHERE id=? AND enabled=1 AND marketing=1 AND (expires IS NULL OR expires>=UTC_DATE()) FOR UPDATE',[$shop]))throw new DomainException('mail_denied');
+  if(!rows($db,'SELECT id FROM pilot_shops WHERE id=? AND enabled=1 AND (expires IS NULL OR expires>=UTC_DATE()) FOR UPDATE',[$shop]))throw new DomainException('mail_denied');
   $old=mailRow($db,$shop,$biz);
   if(!is_int($in['revision']??null)||$in['revision']!==(int)($old['revision']??0))throw new DomainException('mail_changed');
   $secret=null;
@@ -83,7 +83,7 @@ function mailSave(PDO $db,string $private,int $shop,string $biz,array $in):array
 function mailReserveTest(PDO $db,int $shop):void{
  $db->beginTransaction();
  try{
-  if(!rows($db,'SELECT id FROM pilot_shops WHERE id=? AND enabled=1 AND marketing=1 AND (expires IS NULL OR expires>=UTC_DATE()) FOR UPDATE',[$shop]))throw new DomainException('mail_denied');
+  if(!rows($db,'SELECT id FROM pilot_shops WHERE id=? AND enabled=1 AND (expires IS NULL OR expires>=UTC_DATE()) FOR UPDATE',[$shop]))throw new DomainException('mail_denied');
   $n=(int)(rows($db,'SELECT attempts FROM shop_mail_tests WHERE shop=? AND day_utc=UTC_DATE()',[$shop])[0]['attempts']??0);
   if($n>=10)throw new DomainException('mail_test_limit');
   $db->prepare('INSERT INTO shop_mail_tests(shop,day_utc,attempts) VALUES(?,UTC_DATE(),1) ON DUPLICATE KEY UPDATE attempts=attempts+1')->execute([$shop]);$db->commit();
@@ -114,7 +114,9 @@ function shopMailer(PDO $db,string $private,int $shop,string $biz,string $name,b
 }
 function shopMailRoute(PDO $db,string $private,array $user,array $in):never{
  $shop=(int)$user['shop'];$biz=$user['business_id'];$op=$in['op']??'';
- if(empty($user['marketing']))reply(403,['error'=>'mail_denied']);
+ // The surrounding production API already authenticates an active shop device and staff assignment.
+ // SMTP is available to Core; marketing campaign routes retain their own license gate.
+ if(!rows($db,'SELECT id FROM pilot_shops WHERE id=? AND enabled=1 AND (expires IS NULL OR expires>=UTC_DATE())',[$shop]))reply(403,['error'=>'mail_denied']);
  try{
   if($op==='read')reply(200,mailView(mailRow($db,$shop,$biz)));
   if($op==='save')reply(200,mailSave($db,$private,$shop,$biz,$in));
