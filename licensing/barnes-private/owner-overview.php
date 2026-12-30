@@ -17,6 +17,14 @@ $c=$d['counts'];$r=$d['revenue'];$l=$d['ledger'];$u=$d['upgrades'];$active=$c['a
 <a class="overview-metric" href="#overdue"><small>Overdue invoices</small><strong><?=$l?billingMoney((int)$l['overdue']):'Unavailable'?></strong><span><?=$l?(int)$l['overdue_count'].' overdue invoice(s)':'Billing data unavailable'?></span></a>
 </div>
 <?php if($r&&$r['invalid']):?><aside class="overview-warning"><?= (int)$r['invalid']?> active billing schedule(s) have invalid or missing pricing and are excluded from the recurring revenue estimates. <a href="./?billing=1#schedules">Review billing schedules</a>.</aside><?php endif?>
+<?php $core=$d['coreTotals'];$smart=$d['smartUsage'];?>
+<section><header><h2>Platform growth</h2></header><div class="overview-ledger">
+<div><small>Total customers</small><strong><?=$core&&(!$core['unavailable']||$core['shops'])?number_format($core['customers']):'Unavailable'?></strong></div>
+<div><small>Total drill sheets</small><strong><?=$core&&(!$core['unavailable']||$core['shops'])?number_format($core['layouts']):'Unavailable'?></strong></div>
+<div><small>Shop databases counted</small><strong><?=$core?number_format($core['shops']):'Unavailable'?></strong></div>
+</div><p class="overview-sub">Current synchronized, non-deleted production records across non-archived shops. Local pending records are not counted.<?=$core&&$core['unavailable']?' Partial totals: '.(int)$core['unavailable'].' shop database(s) unavailable.':''?></p>
+<?php if($smart):?><div class="overview-ledger"><div><small>Smart Import attempts this month</small><strong><?=number_format((int)$smart['attempts'])?></strong></div><div><small>Measured AI requests</small><strong><?=number_format((int)$smart['measured'])?></strong></div><div><small>AI tokens used</small><strong><?=number_format((int)$smart['input_tokens']+(int)$smart['output_tokens'])?></strong></div></div><?php if($d['smartByShop']):?><div class="billing-table"><table><thead><tr><th>Shop</th><th>Attempts</th><th>Measured</th><th>Input tokens</th><th>Output tokens</th></tr></thead><tbody><?php foreach($d['smartByShop'] as $row):?><tr><td><?=e($row['name'])?></td><td><?=number_format((int)$row['attempts'])?></td><td><?=number_format((int)$row['measured'])?></td><td><?=number_format((int)$row['input_tokens'])?></td><td><?=number_format((int)$row['output_tokens'])?></td></tr><?php endforeach?></tbody></table></div><?php endif?><?php endif?>
+</section>
 <div class="overview-secondary">
 <div><small>Expired licenses</small><strong><?=number_format($c['expired'])?></strong><a href="#renewals">Review renewals</a></div>
 <div><small>Suspended licenses</small><strong><?=number_format($c['suspended'])?></strong><a href="./">Manage licenses</a></div>

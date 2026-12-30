@@ -10,6 +10,11 @@ function stop(int $status,string $text):never{throw new RuntimeException($text);
 $today=gmdate('Y-m-d');
 $past=billingDate($today)->modify('-1 day')->format('Y-m-d');$soon=billingDate($today)->modify('+15 days')->format('Y-m-d');
 $packages=['custom'=>['Custom',[],'',''],'core'=>['Core',[0,0,0],'24.99','249.99'],'professional'=>['Professional',[1,1,0],'44.99','449.99'],'complete'=>['Complete',[1,1,1],'59.99','599.99']];
+$aggregate=overviewCoreTotals([['business_id'=>'a'],['business_id'=>'a'],['business_id'=>'b'],['business_id'=>'missing']],static function(array $b):array{
+    if($b['business_id']==='missing')throw new RuntimeException();
+    return ['customers'=>3,'layouts'=>5];
+});
+check($aggregate===['customers'=>6,'layouts'=>10,'shops'=>2,'unavailable'=>1],'Production totals count unique tenants and report partial coverage');
 $old=ownerOverviewLoad($packages,$today);
 check($old['revenue']!==null&&$old['ledger']!==null&&$old['upgrades']!==null,'All dashboard queries work with current schema');
 function shop(string $name,int $enabled,?string $expires,string $package,string $cycle):int{

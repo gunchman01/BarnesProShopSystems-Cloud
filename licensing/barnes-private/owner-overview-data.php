@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/billing.php';
 
-// Read-only business snapshot. No tenant database connections, Stripe calls,
+// Read-only business snapshot. Aggregate counts only, no Stripe calls,
 // email, license changes or invoice generation. Data dates use the ledger's UTC convention.
 function overviewLicenseStatus(array $s,string $today): string {
     if(empty($s['enabled']))return 'suspended';
@@ -40,9 +40,41 @@ function overviewShopSummary(array $shops,string $today): array {
     usort($renewals,static fn($a,$b)=>[$a['expires'],$a['name'],$a['id']]<=>[$b['expires'],$b['name'],$b['id']]);
     return ['counts'=>$counts,'packages'=>$packages,'renewal_count'=>count($renewals),'renewals'=>array_slice($renewals,0,12),'total'=>count($shops)];
 }
+// Count each registered non-archived production business once. A missing tenant
+// cannot silently become a zero. No personal records leave the tenant.
+function overviewCoreTotals(array $businesses,callable $counter):array {
+    $totals=['customers'=>0,'layouts'=>0,'shops'=>0,'unavailable'=>0];$seen=[];
+    foreach($businesses as $b){
+        if(isset($seen[$b['business_id']]))continue;
+        $seen[$b['business_id']]=true;
+        try{$counts=$counter($b);foreach(['customers','layouts'] as $k){
+            if(!isset($counts[$k])||!is_int($counts[$k])||$counts[$k]<0)throw new RuntimeException('Invalid aggregate');
+        }
+        $totals['customers']+=$counts['customers'];$totals['layouts']+=$counts['layouts'];$totals['shops']++;
+        }catch(Throwable $err){$totals['unavailable']++;error_log('BPS overview core counts unavailable for a configured shop.');}
+    }
+    return $totals;
+}
+function overviewTenantCounts(array $b):array {
+    require_once __DIR__.'/tenant.php';
+    $db=tenant($b['database_key']);verifyTenant($db,$b['business_id']);
+    $row=$db->query("SELECT (SELECT COUNT(*) FROM customers WHERE deleted_utc IS NULL) customers,
+        (SELECT COUNT(*) FROM drill_layouts d JOIN balls a ON a.id=d.ball_id AND a.deleted_utc IS NULL JOIN customers c ON c.id=a.customer_id AND c.deleted_utc IS NULL WHERE d.deleted_utc IS NULL) layouts")->fetch();
+    return ['customers'=>(int)$row['customers'],'layouts'=>(int)$row['layouts']];
+}
 function ownerOverviewLoad(array $packages,string $today): array {
     $shops=query('SELECT s.id,s.name,s.enabled,s.expires,p.package_name,p.cycle FROM pilot_shops s LEFT JOIN pilot_plans p ON p.shop=s.id LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL ORDER BY s.name')->fetchAll();
     $data=overviewShopSummary($shops,$today);
+    $data['coreTotals']=null;$data['smartUsage']=null;$data['smartByShop']=[];
+    try{
+        $businesses=query("SELECT DISTINCT b.id business_id,b.database_key FROM cloud_shops c JOIN businesses b ON b.id=c.business_id JOIN pilot_shops s ON s.id=c.shop LEFT JOIN pilot_archive a ON a.shop=s.id JOIN bps_registry r ON r.singleton=1 AND r.environment_name='production' AND r.schema_version=1 WHERE a.shop IS NULL")->fetchAll();
+        $data['coreTotals']=overviewCoreTotals($businesses,'overviewTenantCounts');
+    }catch(Throwable $err){error_log('BPS overview production registry unavailable.');}
+    try{
+        $data['smartUsage']=query('SELECT COALESCE(SUM(attempts),0) attempts,COALESCE(SUM(measured),0) measured,COALESCE(SUM(input_tokens),0) input_tokens,COALESCE(SUM(output_tokens),0) output_tokens FROM smart_scan_usage WHERE day_utc BETWEEN ? AND ?',substr($today,0,7).'-01',$today)->fetch();
+        $data['smartByShop']=query('SELECT s.name,SUM(u.attempts) attempts,SUM(u.measured) measured,SUM(u.input_tokens) input_tokens,SUM(u.output_tokens) output_tokens FROM smart_scan_usage u JOIN pilot_shops s ON s.id=u.shop WHERE u.day_utc BETWEEN ? AND ? GROUP BY s.id,s.name ORDER BY attempts DESC,s.name LIMIT 100',substr($today,0,7).'-01',$today)->fetchAll();
+    }catch(PDOException $err){/* Smart Import not installed yet. */}
+
     $deviceFrom=' FROM pilot_devices d JOIN pilot_shops s ON s.id=d.shop LEFT JOIN pilot_archive a ON a.shop=s.id WHERE a.shop IS NULL AND d.revoked=0 AND d.token_hash IS NOT NULL';
     $since=billingDate($today)->modify('-29 days')->format('Y-m-d').' 00:00:00';
     $data['devices']=query('SELECT COUNT(*) AS total,COALESCE(SUM(d.last_seen>=?),0) AS recent'.$deviceFrom,$since)->fetch();

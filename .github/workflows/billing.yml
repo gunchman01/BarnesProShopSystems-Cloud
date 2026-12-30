@@ -47,6 +47,14 @@ jobs:
           php -l licensing/barnes-private/support.php
           php -l licensing/barnes-private/support-panel.php
           php -l tests/support-test.php
+          php -l production/shop.php
+          php -l production/smart-import.php
+          php -l production/smart-capture.php
+          php -l production/smart-purge.php
+          php -l production/smart-import.example.php
+          php -l tests/smart-import-test.php
+          php -l tests/smart-meter-test.php
+          php tests/smart-import-test.php
       - name: Prepare disposable management ledger
         run: |
           test "$GITHUB_ACTIONS" = true && test "$RUNNER_ENVIRONMENT" = github-hosted || exit 2
@@ -54,6 +62,8 @@ jobs:
           root() { MYSQL_PWD=root mysql -uroot "$@"; }
           root -e "CREATE DATABASE barnesps_management; CREATE USER 'billing_test'@'localhost' IDENTIFIED BY 'billing_test'; GRANT ALL ON barnesps_management.* TO 'billing_test'@'localhost';"
           for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql billing-custom.sql billing-custom.sql billing-adhoc.sql billing-adhoc.sql billing-admin-enhancements.sql billing-admin-enhancements.sql billing-visibility.sql billing-visibility.sql billing-customer-portal.sql billing-customer-portal.sql billing-saved-cards.sql billing-saved-cards.sql support.sql support.sql support-media.sql support-media.sql billing-test-center.sql billing-test-center.sql; do root < "licensing/$file"; done
+          root < production/smart-import.sql
+          root < production/smart-import.sql
       - name: Verify billing schedules, ledger and mock emails
         run: |
           php tests/billing-test.php
@@ -62,3 +72,4 @@ jobs:
           php tests/billing-test-center-test.php
           php tests/owner-overview-test.php
           php tests/support-test.php
+          php tests/smart-meter-test.php
