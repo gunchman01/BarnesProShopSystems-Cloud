@@ -48,6 +48,7 @@ jobs:
           php -l licensing/barnes-private/support-panel.php
           php -l tests/support-test.php
           php -l production/shop.php
+          php -l licensing/barnes-private/smart-policy-panel.php
           php -l production/smart-import.php
           php -l production/smart-capture.php
           php -l production/smart-purge.php
@@ -66,6 +67,8 @@ jobs:
           for file in license.sql plans.sql lifecycle.sql billing.sql billing.sql stripe-billing.sql stripe-billing.sql billing-custom.sql billing-custom.sql billing-adhoc.sql billing-adhoc.sql billing-admin-enhancements.sql billing-admin-enhancements.sql billing-visibility.sql billing-visibility.sql billing-customer-portal.sql billing-customer-portal.sql billing-saved-cards.sql billing-saved-cards.sql support.sql support.sql support-media.sql support-media.sql billing-test-center.sql billing-test-center.sql; do root < "licensing/$file"; done
           root barnesps_management < production/smart-import.sql
           root barnesps_management < production/smart-import.sql
+          root barnesps_management < production/smart-policy.sql
+          root barnesps_management < production/smart-policy.sql
       - name: Verify billing schedules, ledger and mock emails
         run: |
           php tests/billing-test.php

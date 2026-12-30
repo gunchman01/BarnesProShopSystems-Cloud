@@ -54,6 +54,11 @@ check(){
 }
 check "$expired" '"error":"link_inactive"' 403
 check "$foreign" '"error":"link_inactive"' 403
+root barnesps_management -e "INSERT INTO smart_scan_policy(shop,enabled,daily_limit,monthly_limit) VALUES($shop,0,2,10)"
+check "$token" '"error":"scan_disabled"' 403
+root barnesps_management -e "UPDATE smart_scan_policy SET enabled=1 WHERE shop=$shop"
+# With a console policy, no private per-shop allowance is needed.
+printf '<?php return ["enabled"=>true,"key"=>"sk-test-fixture","capture_key"=>"%s"];' "$capture" > "$tmp/barnes-private/smart-import-config.php"
 check "$token" '"uploaded":true' 200
 check "$token" '"error":"already_uploaded"' 409
 # The persisted data must exactly decrypt to the uploaded JPEG and be encrypted.

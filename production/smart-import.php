@@ -7,7 +7,16 @@ function smartFields():array {
 }
 // Private configuration diagnostics: fixed messages only. Never include a secret,
 // raw config, provider response, file contents, or customer information.
-function smartConfig(string $private,int $shop,?string &$issue=null):array {
+function smartPolicy(PDO $db,int $shop):?array {
+ try{$st=$db->prepare('SELECT enabled,daily_limit,monthly_limit FROM smart_scan_policy WHERE shop=?');$st->execute([$shop]);return $st->fetch(PDO::FETCH_ASSOC)?:null;}
+ catch(PDOException $e){if((int)($e->errorInfo[1]??0)===1146)return null;throw $e;}
+}
+function smartApplyPolicy(array $cfg,?array $policy):array {
+ if($policy===null)return $cfg;
+ if(!(int)$policy['enabled']||!(int)$policy['daily_limit']||!(int)$policy['monthly_limit'])throw new DomainException('smart_disabled');
+ return array_replace($cfg,['daily'=>min(500,(int)$policy['daily_limit']),'monthly'=>min(10000,(int)$policy['monthly_limit'])]);
+}
+function smartConfig(string $private,int $shop,?string &$issue=null,?PDO $db=null):array {
  $issue=null;$path=$private.'smart-import-config.php';
  if(!is_file($path)||!is_readable($path)){$issue='The private smart-import-config.php file is missing or unreadable.';return [];}
  // A missing PHP opening tag can cause require to print the actual file.
@@ -25,6 +34,11 @@ function smartConfig(string $private,int $shop,?string &$issue=null):array {
  if(!in_array($detail,['high','original'],true)){$issue='Image detail must be high or original (when supported by the configured model).';return [];}
  if(!function_exists('curl_init')){$issue='PHP cURL is unavailable on the API site.';return [];}
  if(!function_exists('openssl_encrypt')){$issue='PHP OpenSSL is unavailable on the API site.';return [];}
+ $policy=$db?smartPolicy($db,$shop):null;
+ if($policy!==null){
+  try{return smartApplyPolicy(compact('key','model','captureKey','effort','detail'),$policy);}
+  catch(DomainException $e){$issue='Smart Import is disabled in the BPS admin console or has no scan allowance.';return [];}
+ }
  $limits=$cfg['limits']??null;
  if(!is_array($limits)||!isset($limits[$shop])||!is_array($limits[$shop])){$issue='No scanning allowance found for this numeric shop ID. Check the limits array.';return [];}
  $lim=$limits[$shop];
@@ -166,6 +180,7 @@ function smartReserve(PDO $db,int $shop,array $cfg):string {
  $db->beginTransaction();
  try{
   if(!rows($db,'SELECT id FROM pilot_shops WHERE id=? AND enabled=1 AND (expires IS NULL OR expires>=UTC_DATE()) FOR UPDATE',[$shop]))throw new DomainException('access_denied');
+  $cfg=smartApplyPolicy($cfg,smartPolicy($db,$shop));
   if(!smartBudget($db,$shop,$cfg)['remaining'])throw new DomainException('smart_limit');
   $day=gmdate('Y-m-d');
   $db->prepare('INSERT INTO smart_scan_usage(shop,day_utc,attempts) VALUES(?,?,1) ON DUPLICATE KEY UPDATE attempts=attempts+1')->execute([$shop,$day]);
@@ -178,7 +193,7 @@ function smartMeter(PDO $db,int $shop,string $day,array $usage):void {
  $db->prepare('UPDATE smart_scan_usage SET measured=measured+1,input_tokens=input_tokens+?,cached_tokens=cached_tokens+?,output_tokens=output_tokens+? WHERE shop=? AND day_utc=?')->execute([$in,$cached,$out,$shop,$day]);
 }
 function smartRoute(PDO $db,array $user,string $private,array $args):never {
- $shop=(int)$user['shop'];$cfg=smartConfig($private,$shop,$issue);
+ $shop=(int)$user['shop'];$cfg=smartConfig($private,$shop,$issue,$db);
  if(!$cfg){smartWriteStatus($private,$shop,$issue);reply(403,['error'=>'smart_disabled']);}
  if(($args['op']??'')==='budget')smartWriteStatus($private,$shop,null);
  $db->exec('DELETE FROM smart_scan_upload WHERE expires<=UTC_TIMESTAMP()');
@@ -207,7 +222,7 @@ function smartRoute(PDO $db,array $user,string $private,array $args):never {
   reply(200,$r['photo']===null?['pending'=>true]:['photo'=>base64_encode(smartOpen($r['photo'],$cfg['captureKey'],$id))]);
  }
  if($op!=='extract')reply(400,['error'=>'bad_request']);
- try{$bytes=smartPhoto($args['photo']??null);$day=smartReserve($db,$shop,$cfg);}catch(DomainException $e){reply($e->getMessage()==='smart_limit'?429:422,['error'=>$e->getMessage()]);}
+ try{$bytes=smartPhoto($args['photo']??null);$day=smartReserve($db,$shop,$cfg);}catch(DomainException $e){reply(match($e->getMessage()){'smart_limit'=>429,'smart_disabled','access_denied'=>403,default=>422},['error'=>$e->getMessage()]);}
  $metrics=[];$usage=[];$status=0;$outcome='provider_error';$image=getimagesizefromstring($bytes)?:[];
  try{
   $ch=curl_init('https://api.openai.com/v1/responses');

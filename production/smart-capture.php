@@ -45,7 +45,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 SQL,[$hash])[0]??null;
  if(!$row){error_log('BPS smart capture: no active authorized link.');reply(403,['error'=>'link_inactive']);}
  $stage='config';
- if(!($cfg=smartConfig($private,(int)$row['shop'])))reply(403,['error'=>'scan_disabled']);
+ if(!($cfg=smartConfig($private,(int)$row['shop'],$issue,$db)))reply(403,['error'=>'scan_disabled']);
  if((int)$row['received']===1)reply(409,['error'=>'already_uploaded']);
  try{$photo=smartPhoto($args['photo']??null);}catch(DomainException $e){reply(422,['error'=>'bad_photo']);}
  $stage='encrypt';$sealed=smartSeal($photo,$cfg['captureKey'],$row['id']);

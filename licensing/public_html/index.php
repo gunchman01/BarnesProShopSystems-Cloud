@@ -12,6 +12,7 @@ if($backups)require dirname(__DIR__).'/barnes-private/backups.php';
 require dirname(__DIR__).'/barnes-private/lifecycle.php';
 require dirname(__DIR__).'/barnes-private/join-brand.php';
 require_once dirname(__DIR__).'/barnes-private/marketing-panel.php';
+require_once dirname(__DIR__).'/barnes-private/smart-policy-panel.php';
 $today=gmdate('Y-m-d');
 $packages=['custom'=>['Custom',[],'',''],'core'=>['Core',[0,0,0],'24.99','249.99'],'professional'=>['Professional',[1,1,0],'44.99','449.99'],'complete'=>['Complete',[1,1,1],'59.99','599.99']];
 $cycles=['manual'=>'Manual / existing','trial'=>'30-day trial','monthly'=>'Monthly','annual'=>'Annual','founding'=>'Founding monthly'];
@@ -148,6 +149,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
    onboard($s,$op);
   }elseif($op==='marketingPolicy'){
    marketingSave($id);
+  }elseif($op==='smartPolicy'){
+   smartPolicySave($id);
   }elseif($op==='joinReviewed'){
    query('UPDATE join_people SET review=0 WHERE shop=? AND email=?',$id,$_POST['email']);
    audit($id,'Reviewed signup');
@@ -285,7 +288,7 @@ if($alerts):?><aside class="alerts"><strong>Expired or due within 30 days · UTC
 <label>Last valid day · UTC<input type="date" name="expires" value="<?=e($s['expires'])?>"></label>
 <button>Save license</button></form>
 <?php if($onboard)require dirname(__DIR__).'/barnes-private/cloud-form.php';if($onboard&&$link)require dirname(__DIR__).'/barnes-private/join-panel.php';if($backups&&$link)backupPanel($id);?>
-<?php marketingPanel($id,active($s)&&!empty($s['marketing'])); ?>
+<?php marketingPanel($id,active($s)&&!empty($s['marketing'])); smartPolicyPanel($id,active($s)); ?>
 <details><summary>Computers &amp; activation keys</summary>
 <?php form('issue',$id)?><label>Computer label<input name="label" required placeholder="Front counter"></label><button>Issue one-time key</button></form>
 <?php foreach(query('SELECT *,issued>=UTC_TIMESTAMP()-INTERVAL 48 HOUR AS fresh FROM pilot_devices WHERE shop=? ORDER BY id DESC',$id) as $d):?>

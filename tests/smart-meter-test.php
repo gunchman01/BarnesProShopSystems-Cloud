@@ -16,6 +16,13 @@ try{
  $u=rows($db,'SELECT * FROM smart_scan_usage WHERE shop=?',[$shop])[0];
  check((int)$u['attempts']===2&&(int)$u['measured']===1&&(int)$u['input_tokens']===3000&&(int)$u['cached_tokens']===80&&(int)$u['output_tokens']===1000,'Actual provider usage tracked separately from attempts');
  check(smartBudget($db,$shop+99999,$cfg)['remaining']===2,'Usage isolation');
+ $db->prepare('INSERT INTO smart_scan_policy(shop,enabled,daily_limit,monthly_limit) VALUES(?,0,5,10)')->execute([$shop]);
+ try{smartReserve($db,$shop,['daily'=>20,'monthly'=>100]);throw new RuntimeException('Disabled policy allowed');}catch(DomainException $e){check($e->getMessage()==='smart_disabled','Explicit console disable overrides private allowance');}
+ $db->prepare('UPDATE smart_scan_policy SET enabled=1 WHERE shop=?')->execute([$shop]);
+ check(smartApplyPolicy($cfg,smartPolicy($db,$shop))===['daily'=>5,'monthly'=>10],'Console limits override config');
+ smartReserve($db,$shop,$cfg);
+ check(smartPolicy($db,$shop+99999)===null,'Policy isolation');
 }finally{
+ $db->prepare('DELETE FROM smart_scan_policy WHERE shop=?')->execute([$shop]);
  $db->prepare('DELETE FROM smart_scan_usage WHERE shop=?')->execute([$shop]);$db->prepare('DELETE FROM pilot_shops WHERE id=?')->execute([$shop]);
 }
