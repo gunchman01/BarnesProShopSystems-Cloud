@@ -21,6 +21,15 @@ $answer=['status'=>'completed','output'=>[['content'=>[['type'=>'output_text','t
 $d=smartResult($answer,$metrics);
 check($d['fields']['Middle Pitch']===''&&$d['fields']['Middle Span']==='4 3/16','Uncertain values cleared and exact fractions retained');
 check($metrics===['raw'=>3,'accepted'=>2,'uncertain'=>1,'cleared'=>1],'Raw and retained field counts distinguish model blanks from BPS filtering');
+check(str_contains($r['instructions'],'Brunswick Custom Fitting Chart')&&str_contains($r['instructions'],'upper-left hole is Middle, upper-right is Ring')&&str_contains($r['instructions'],'Left Hand mirrors')&&str_contains($r['instructions'],'up means Forward, down means Reverse')&&str_contains($r['instructions'],'never mix rows'),'Brunswick profile specifies handedness, span mode and thumb/finger arrow conventions');
+$example=array_fill_keys($keys,'');
+$example['Full name']='Fictional Example';$example['Hand']='Right';$example['Span type']='Cut to cut';$example['Bridge']='3/8';
+$example['Middle Span']='4 1/4';$example['Ring Span']='4 3/8';$example['Middle Pitch']='1/8 Reverse';$example['Ring Pitch']='1/4 Forward';
+$example['Middle Lateral']='1/4 Left';$example['Ring Lateral']='1/2 Right';$example['Thumb bit size']='27/32';$example['Thumb pitch']='1/8 Forward';$example['Uses thumb']='Yes';
+$example['Ball notes']='Alternate Full spans: Middle 4 7/16, Ring 4 9/16; thumb lateral notation requires review.';
+$template=['status'=>'completed','output'=>[['content'=>[['type'=>'output_text','text'=>json_encode(['is_drill_sheet'=>true,'fields'=>$example,'uncertain'=>['Thumb lateral']])]]]]];
+$recognized=smartResult($template,$templateCounts);
+check($recognized['fields']['Middle Span']==='4 1/4'&&$recognized['fields']['Ring Span']==='4 3/8'&&$recognized['fields']['Thumb pitch']==='1/8 Forward'&&$recognized['fields']['Thumb lateral']===''&&$recognized['fields']['Index Span']===''&&$templateCounts['accepted']===14,'Template draft preserves distinct finger measurements and leaves unknown thumb lateral blank');
 check($r['reasoning']['effort']==='medium'&&$r['max_output_tokens']>=3500&&str_contains($r['instructions'],'EVERY clearly readable entry'),'Handwriting prompt prioritizes partial readable results');
 check(smartRequest('gpt-6-luna',$photo,'high','original')['input'][0]['content'][1]['detail']==='original','Explicit supported image detail can be configured');
 $all=$answer;
